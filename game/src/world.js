@@ -189,8 +189,14 @@ export function buildRoutes(archipelago) {
       chain,               // island ids, chain[0] is the post office
       gates,
       distance: Math.round(distance),
-      // Generous early, tight late; gates buy time back.
-      timeLimit: Math.round(distance / 44) + 34 + stops * 9 - r,
+      // Par light per route, calibrated by full autopilot
+      // playthroughs (efficient line, gates threaded): the old
+      // distance formula left 37-101 s spare, loose on some
+      // routes and tight on others. These pars leave an
+      // efficient pilot roughly 58 s spare on route 1 easing to
+      // 36 s on route 12 — gates and lantern chains buy more
+      // back, and a casual line a fifth slower still lands.
+      timeLimit: [161, 130, 135, 142, 220, 163, 198, 169, 244, 220, 261, 187][r],
       windSpeed: 2 + r * 1.15,                    // m/s of sideways push
       windHeading: rng() * Math.PI * 2,
       dusk: r / 11,                               // 0 = sunset, 1 = night

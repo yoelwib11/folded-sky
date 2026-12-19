@@ -520,53 +520,84 @@ export function drawLetter(ctx, w, h, cam, letter, time) {
   ctx.restore();
 }
 
-// Soft paper cloud: many translucent folded sheets overlapping
-// with feathered alpha, so from any distance it reads as dusk
-// vapour over paper, never as a thick slab. The underside keeps a
-// mauve shadow sheet; the top catches the last light.
+// Paper cloud: a cluster of faceted folded lobes, never one oval.
+// Each lobe is an irregular polygon (a creased sheet of card), the
+// lobes sit at uneven heights with gaps between their crowns, and
+// crease lines run across the bank — so even a far night cloud
+// keeps a broken origami silhouette instead of a soft grey slab.
 export function drawCloud(ctx, w, h, pal, cam, cloud) {
   const p = project(cam, w, h, cloud.x, cloud.y, cloud.z);
   if (!p || p.depth > 4600 || p.depth < 430) return;
   const rng = makeRng(cloud.seed);
-  const fog = Math.min(0.8, p.depth / 4600);
+  const fog = Math.min(0.55, p.depth / 4600);
   const fade = Math.min(1, (4600 - p.depth) / 1400) * Math.min(1, (p.depth - 430) / 650);
-  const puffs = [];
-  for (let i = 0; i < 11; i++) {
-    puffs.push({
-      ox: (rng() - 0.5) * cloud.scale * 1.8,
-      oy: (rng() - 0.5) * cloud.scale * 0.42 - Math.abs(rng() - 0.5) * cloud.scale * 0.22,
-      r: cloud.scale * (0.34 + rng() * 0.5),
+  // 7-9 lobes along the bank, crowns at uneven heights, sizes
+  // tapering at the ends; each carries its own facet jitter so no
+  // two silhouettes repeat and none is a plain ellipse.
+  const lobes = [];
+  const count = 7 + Math.floor(rng() * 3);
+  for (let i = 0; i < count; i++) {
+    const t = count === 1 ? 0.5 : i / (count - 1);
+    const taper = 0.55 + 0.65 * Math.sin(Math.PI * (0.12 + 0.76 * t));
+    const jitter = [];
+    for (let k = 0; k < 9; k++) jitter.push(0.78 + rng() * 0.42);
+    lobes.push({
+      ox: (t - 0.5) * cloud.scale * 2.5 + (rng() - 0.5) * cloud.scale * 0.3,
+      oy: -(Math.sin(Math.PI * t) * 0.34 + rng() * 0.22) * cloud.scale,
+      r: cloud.scale * 0.52 * taper * (0.85 + rng() * 0.4),
+      squash: 0.5 + rng() * 0.22,
+      jitter,
+      seed: rng(),
     });
   }
-  // Four sheets, bottom shadow to lit crown, each more transparent
-  // than the last; overlapping alpha builds the soft volume. The
-  // tints follow the hour: cream at sunset, then violet undersides
-  // with a coral rim as night falls, so a night cloud reads as a
-  // layered dusk bank — never a grey oval.
+  // Three sheets, mauve underside to lit crown. Contrast is kept
+  // up at distance (fog capped) so the facets still read far away;
+  // tints follow the hour, violet below and coral-rimmed at night.
   const dusk = pal.dusk;
   const sheets = [
-    { dy: 0.30, k: 0.62, tint: mixFog(pal.skyMid, pal.skyTop, dusk * 0.75), alpha: 0.26 },
-    { dy: 0.16, k: 0.8, tint: mixFog(pal.paper, pal.skyMid, dusk * 0.72), alpha: 0.28 },
-    { dy: 0.0, k: 0.95, tint: mixFog(pal.paper, pal.skyLow, dusk * 0.8), alpha: 0.32 },
-    { dy: -0.18, k: 1.06, tint: mixFog(pal.paper, pal.skyLow, dusk * 0.55), alpha: 0.38 },
+    { dy: 0.26, k: 0.58, tint: mixFog(pal.skyMid, pal.skyTop, dusk * 0.8), alpha: 0.42 },
+    { dy: 0.10, k: 0.8, tint: mixFog(pal.paper, pal.skyMid, dusk * 0.72), alpha: 0.4 },
+    { dy: -0.06, k: 1.04, tint: mixFog(pal.paper, pal.skyLow, dusk * 0.55), alpha: 0.46 },
   ];
   for (const sheet of sheets) {
-    const fill = shade(mixFog(sheet.tint, pal.skyMid, fog), sheet.k * (1 - dusk * 0.22));
-    for (const puff of puffs) {
-      const cx = p.x + puff.ox * p.scale;
-      const cy = p.y + (puff.oy + sheet.dy * cloud.scale) * p.scale;
-      const rx = puff.r * p.scale;
-      const ry = rx * 0.42;
-      if (rx < 2) continue;
-      // Feathered edge: three nested ellipses, alpha falling off.
-      for (const [grow, aMul] of [[1.35, 0.35], [1.12, 0.6], [0.92, 1]]) {
-        ctx.beginPath();
-        ctx.ellipse(cx, cy, rx * grow, ry * grow, 0, 0, Math.PI * 2);
-        ctx.globalAlpha = sheet.alpha * aMul * fade;
-        ctx.fillStyle = fill;
-        ctx.fill();
+    const fill = shade(mixFog(sheet.tint, pal.skyMid, fog), sheet.k * (1 - dusk * 0.18));
+    for (const lobe of lobes) {
+      const cx = p.x + lobe.ox * p.scale;
+      const cy = p.y + (lobe.oy + sheet.dy * cloud.scale) * p.scale;
+      const rx = lobe.r * p.scale;
+      const ry = rx * lobe.squash;
+      if (rx < 2.5) continue;
+      // Faceted lobe: 9-gon with per-vertex jitter, flatter base.
+      ctx.beginPath();
+      for (let k = 0; k < 9; k++) {
+        const a = (k / 9) * Math.PI * 2;
+        const jr = lobe.jitter[k];
+        const vx = cx + Math.cos(a) * rx * jr;
+        const vy = cy + Math.sin(a) * ry * jr + (Math.sin(a) > 0.6 ? ry * 0.18 : 0);
+        if (k === 0) ctx.moveTo(vx, vy); else ctx.lineTo(vx, vy);
       }
+      ctx.closePath();
+      ctx.globalAlpha = sheet.alpha * fade;
+      ctx.fillStyle = fill;
+      ctx.fill();
     }
+  }
+  // Crease lines: two folded seams across the crowns, catching the
+  // last light — the detail that keeps a distant bank paper, not fog.
+  ctx.globalAlpha = 0.35 * fade;
+  ctx.strokeStyle = shade(mixFog(pal.paper, pal.skyLow, dusk * 0.4), 1.05 - dusk * 0.25);
+  ctx.lineWidth = Math.max(1, cloud.scale * p.scale * 0.035);
+  for (const lobe of lobes) {
+    if (lobe.seed < 0.35) continue;
+    const cx = p.x + lobe.ox * p.scale;
+    const cy = p.y + (lobe.oy - 0.06 * cloud.scale) * p.scale;
+    const rx = lobe.r * p.scale, ry = rx * lobe.squash;
+    if (rx < 6) continue;
+    ctx.beginPath();
+    ctx.moveTo(cx - rx * 0.75, cy + ry * 0.35);
+    ctx.lineTo(cx - rx * 0.1, cy - ry * 0.75);
+    ctx.lineTo(cx + rx * 0.55, cy + ry * 0.1);
+    ctx.stroke();
   }
   ctx.globalAlpha = 1;
 }

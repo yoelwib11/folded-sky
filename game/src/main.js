@@ -464,12 +464,49 @@ function drawBrief(pal) {
     if (i === 0) ctx.moveTo(p.x, p.y); else ctx.lineTo(p.x, p.y);
   });
   ctx.strokeStyle = CORAL; ctx.lineWidth = 2.6; ctx.setLineDash([7, 6]); ctx.stroke(); ctx.setLineDash([]);
+  // Chart labels get a cream pill and collision-free placement:
+  // each label tries offsets around its dot and takes the first
+  // that stays inside the chart and clears earlier labels and
+  // route dots, so close stops never print over each other.
+  const placedLabels = [];
+  const routeDots = r.chain.map((id) => toChart(archipelago.islands[id]));
   r.chain.forEach((id, i) => {
-    const p = toChart(archipelago.islands[id]);
+    const p = routeDots[i];
     ctx.beginPath(); ctx.arc(p.x, p.y, i === 0 ? 7 : 6, 0, Math.PI * 2);
     ctx.fillStyle = i === 0 ? INK : CORAL; ctx.fill();
-    const labelX = Math.max(chartX + 30, Math.min(chartX + chartS - 30, p.x));
-    text(ctx, i === 0 ? 'POST' : `${i} ${archipelago.islands[id].name}`, labelX, p.y - 15, 11, INK, 'center');
+    ctx.strokeStyle = '#fff6e8'; ctx.lineWidth = 2; ctx.stroke();
+    const label = i === 0 ? 'POST' : `${i} ${archipelago.islands[id].name}`;
+    const lw = label.length * 6.4 + 12, lh = 17;
+    const offsets = [[0, -20], [0, 24], [-lw / 2 - 12, -6], [lw / 2 + 12, -6],
+      [-lw / 2 - 10, 18], [lw / 2 + 10, 18], [0, -40], [0, 44],
+      [-lw / 2 - 14, -30], [lw / 2 + 14, -30], [-lw / 2 - 14, 40], [lw / 2 + 14, 40],
+      [0, -62], [0, 66], [-lw / 2 - 30, -52], [lw / 2 + 30, 58]];
+    // Score every candidate: overlap area with placed labels is
+    // the heavy cost, covering another stop's dot the lighter
+    // one, distance from the dot the tie-break. The best score
+    // wins, so crowded charts spread labels instead of stacking.
+    let box = null, bestScore = Infinity;
+    for (const [ox, oy] of offsets) {
+      const cx = Math.max(chartX + lw / 2 + 3, Math.min(chartX + chartS - lw / 2 - 3, p.x + ox));
+      const cy = Math.max(chartY + lh / 2 + 3, Math.min(chartY + chartS - lh / 2 - 3, p.y + oy));
+      const cand = { x: cx - lw / 2, y: cy - lh / 2, w: lw, h: lh, cx, cy };
+      let score = Math.hypot(cx - p.x, cy - p.y) * 0.6;
+      for (const b of placedLabels) {
+        const ow = Math.min(cand.x + cand.w, b.x + b.w) - Math.max(cand.x, b.x);
+        const oh = Math.min(cand.y + cand.h, b.y + b.h) - Math.max(cand.y, b.y);
+        if (ow > -3 && oh > -3) score += 400 + Math.max(0, ow) * Math.max(0, oh) * 4;
+      }
+      routeDots.forEach((d, j) => {
+        if (j !== i && d.x > cand.x - 8 && d.x < cand.x + cand.w + 8 &&
+          d.y > cand.y - 8 && d.y < cand.y + cand.h + 8) score += 160;
+      });
+      if (score < bestScore) { bestScore = score; box = cand; }
+    }
+    placedLabels.push(box);
+    ctx.beginPath(); ctx.roundRect(box.x, box.y, box.w, box.h, 8);
+    ctx.fillStyle = 'rgba(255,246,232,0.92)'; ctx.fill();
+    ctx.strokeStyle = 'rgba(58,43,79,0.28)'; ctx.lineWidth = 1; ctx.stroke();
+    text(ctx, label, box.cx, box.cy + 4, 11, INK, 'center');
   });
 
   // Route facts + the three folds, as a fold diagram on paper.
