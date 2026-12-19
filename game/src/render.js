@@ -313,8 +313,9 @@ export function drawGate(ctx, w, h, cam, gate, time, active) {
   ctx.beginPath();
   ctx.moveTo(pts[0].x, pts[0].y);
   for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+  if (active && !gate.passed) { ctx.strokeStyle='rgba(255,201,77,0.30)'; ctx.lineWidth=Math.max(6,18*scale); ctx.stroke(); }
   ctx.strokeStyle = gate.passed ? 'rgba(140,220,170,0.85)' : (active ? '#ffc94d' : 'rgba(255,201,77,0.45)');
-  ctx.lineWidth = Math.max(2, 7 * scale);
+  ctx.lineWidth = Math.max(2.5, 9 * scale);
   ctx.stroke();
   ctx.strokeStyle = 'rgba(255,246,220,0.9)';
   ctx.lineWidth = Math.max(1, 2.4 * scale);
@@ -399,8 +400,8 @@ export function drawPaperPlane(ctx, w, h, pal, plane, time, scaleMul = 1) {
   for (const k of Object.keys(to)) shape[k] = from[k] + (to[k] - from[k]) * t;
 
   const cx = w / 2;
-  const cy = h * 0.70 + Math.sin(plane.flutter * 0.9) * 5;
-  const S = Math.min(w, h) * 0.27 * scaleMul;
+  const cy = h * 0.74 + Math.sin(plane.flutter * 0.9) * 5;
+  const S = Math.min(w, h) * 0.215 * scaleMul;
   const roll = plane.roll;
   const pitchTilt = -plane.pitch * 0.4;
   const flutter = Math.sin(plane.flutter * 2.2) * 0.03 * (1 + plane.speed / 60);

@@ -95,8 +95,9 @@ function dial(ctx, cx, cy, r, value, max, label, unit, danger) {
   ctx.lineWidth = 3.4; ctx.lineCap = 'round'; ctx.stroke(); ctx.lineCap = 'butt';
   ctx.beginPath(); ctx.arc(cx, cy, r * 0.11, 0, Math.PI * 2);
   ctx.fillStyle = CREAM; ctx.fill();
-  text(ctx, `${Math.round(value)}`, cx, cy + r * 0.30, r * 0.40, danger ? '#ff9d8a' : CREAM, 'center');
-  text(ctx, `${label} · ${unit}`, cx, cy + r * 0.58, 9.5, 'rgba(255,246,232,0.85)', 'center');
+  text(ctx, `${Math.round(value)}`, cx, cy + r * 0.26, r * 0.38, danger ? '#ff9d8a' : CREAM, 'center');
+  text(ctx, label, cx, cy + r * 0.55, 10, 'rgba(255,246,232,0.9)', 'center');
+  text(ctx, unit, cx, cy + r * 0.72, 9, 'rgba(255,246,232,0.65)', 'center');
 }
 
 export function drawInstruments(ctx, w, h, plane, verticalSpeed) {
@@ -196,8 +197,8 @@ export function menuButton(ctx, x, y, w, label, key, primary = false) {
   ctx.fill();
   ctx.strokeStyle = primary ? GOLD : 'rgba(255,246,232,0.45)';
   ctx.lineWidth = 2; ctx.stroke();
-  text(ctx, label, x + 22, y + h / 2 + 1, 20, CREAM);
-  if (key) keyCap(ctx, key, x + w - 34, y + h / 2);
+  text(ctx, label, x + 18, y + h / 2 + 1, Math.min(20, w / 8.6), CREAM);
+  if (key) keyCap(ctx, key, x + w - 26, y + h / 2);
   return { x, y, w, h, label };
 }
 

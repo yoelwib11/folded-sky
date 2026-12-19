@@ -131,7 +131,7 @@ export function buildRoutes(archipelago) {
       gates,
       distance: Math.round(distance),
       // Generous early, tight late; gates buy time back.
-      timeLimit: Math.round(distance / 36) + 66 - r * 2,
+      timeLimit: Math.round(distance / 44) + 34 + stops * 9 - r,
       windSpeed: 2 + r * 1.15,                    // m/s of sideways push
       windHeading: rng() * Math.PI * 2,
       dusk: r / 11,                               // 0 = sunset, 1 = night
@@ -174,6 +174,22 @@ export function paletteAt(dusk) {
   }
   return out;
 }
+
+// Twelve postmasters, one per route: the human voice of the post.
+export const SENDERS = [
+  ['Bu Lastri · Postmaster', 'First round is short, love. Mind the gate over Daun.'],
+  ['Pak Haji Umar · Harbour Post', 'The harbour letters hate getting wet. Fly high.'],
+  ['Nenek Sari · Lantern Keeper', 'Lanterns lit, dear. Thread the rings, come home.'],
+  ['Bang Dedi · Crosswind Desk', 'Wind is sideways today. Kite fold earns its keep.'],
+  ['Bu Ratna · Long Shore Post', 'Long shore, longer stories. Do not rush the landing.'],
+  ['Pak Bimo · Stamp Room', 'Every gate is a stamp. Collect them all, please.'],
+  ['Mbak Wulan · Squall Watch', 'Squall edge is rough. Dart through, then breathe.'],
+  ['Pak Slamet · Moonrise Post', 'Moonrise mail waits for no one. Neither do I.'],
+  ['Bu Ani · Far Islands Desk', 'Far islands, near hearts. The letters know the way.'],
+  ['Bang Yudi · Postmark Chase', 'Chase the postmark, not the clock. Well, both.'],
+  ['Nenek Painem · Storm Lanterns', 'Storm lanterns burn low, child. Keep your wings dry.'],
+  ['Bu Lastri · Postmaster', 'Last light, last letters. Bring everyone home.'],
+];
 
 // Postmarks: the campaign's twelve feats, stamped into the logbook.
 export const POSTMARKS = [

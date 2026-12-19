@@ -8,7 +8,7 @@
 
 You are one sheet of paper. Press **1 / 2 / 3** to refold in mid-air: **Glider** (broad wings, strong lift, wide turns), **Dart** (narrow, very fast, weak lift) or **Kite** (upright wings, sharp turns, holds in crosswind). The fold you wear is the flight model you get, and the plane in the middle of the frame visibly refolds.
 
-The world is a single material — folded card — at dusk: **36 named origami islands** on a faceted paper sea, **144 loose letters** drifting over them, **12 routes** of the evening post from sunset to paper night, **36 golden wind gates**, a beacon over every delivery island, a paper landing strip to finish each route, **9 paper upgrades** folded in between routes, and **12 postmarks** to earn in the logbook.
+The world is a single material — folded card — at dusk: **36 named origami islands** on a faceted paper sea, **144 loose letters** drifting over them, **12 routes** of the evening post from sunset to paper night, **36 golden wind gates**, a beacon over every delivery island, a paper landing strip to finish each route, **9 paper upgrades** folded in between routes, **12 postmasters** who brief every route, **12 postmarks** to earn in the logbook, plus **Free Flight** and a **Daily Post** route.
 
 Chase view with the aircraft in frame, recognisable terrain below, target ring and beacon ahead, altitude / speed / heading lit on the HUD, a briefing postcard with chart before every route, route-complete stamp, campaign win and crumpled-paper loss screens. Keyboard and mouse (touch fold zones on mobile), synthesized WebAudio paper-and-wind sound, no network requests, progress saved locally.
 
