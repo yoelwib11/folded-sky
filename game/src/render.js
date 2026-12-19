@@ -520,49 +520,79 @@ export function drawLetter(ctx, w, h, cam, letter, time) {
   ctx.restore();
 }
 
-// Layered paper cloud: three folded sheets stacked with shaded
-// undersides, so it has volume instead of reading as a flat blob.
+// Soft paper cloud: many translucent folded sheets overlapping
+// with feathered alpha, so from any distance it reads as dusk
+// vapour over paper, never as a thick slab. The underside keeps a
+// mauve shadow sheet; the top catches the last light.
 export function drawCloud(ctx, w, h, pal, cam, cloud) {
   const p = project(cam, w, h, cloud.x, cloud.y, cloud.z);
-  if (!p || p.depth > 4600 || p.depth < 260) return;
+  if (!p || p.depth > 4600 || p.depth < 430) return;
   const rng = makeRng(cloud.seed);
-  const fog = Math.min(0.75, p.depth / 4600);
+  const fog = Math.min(0.8, p.depth / 4600);
+  const fade = Math.min(1, (4600 - p.depth) / 1400) * Math.min(1, (p.depth - 430) / 650);
   const puffs = [];
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0; i < 11; i++) {
     puffs.push({
-      ox: (rng() - 0.5) * cloud.scale * 1.7,
-      oy: (rng() - 0.5) * cloud.scale * 0.3,
-      r: cloud.scale * (0.3 + rng() * 0.34),
+      ox: (rng() - 0.5) * cloud.scale * 1.8,
+      oy: (rng() - 0.5) * cloud.scale * 0.42 - Math.abs(rng() - 0.5) * cloud.scale * 0.22,
+      r: cloud.scale * (0.34 + rng() * 0.5),
     });
   }
-  // Bottom sheet first (mauve shadow), then mid, then lit top,
-  // each sheet nudged up so the fold lines between them show.
+  // Four sheets, bottom shadow to lit crown, each more transparent
+  // than the last; overlapping alpha builds the soft volume.
   const sheets = [
-    { dy: 0.24, k: 0.6, tint: pal.skyMid },
-    { dy: 0.09, k: 0.84, tint: pal.paper },
-    { dy: -0.1, k: 1.04, tint: pal.paper },
+    { dy: 0.30, k: 0.62, tint: pal.skyMid, alpha: 0.24 },
+    { dy: 0.16, k: 0.8, tint: pal.paper, alpha: 0.28 },
+    { dy: 0.0, k: 0.95, tint: pal.paper, alpha: 0.32 },
+    { dy: -0.18, k: 1.06, tint: pal.paper, alpha: 0.36 },
   ];
-  ctx.globalAlpha = 0.94;
   for (const sheet of sheets) {
-    ctx.fillStyle = shade(mixFog(sheet.tint, pal.skyMid, fog), sheet.k);
+    const fill = shade(mixFog(sheet.tint, pal.skyMid, fog), sheet.k);
     for (const puff of puffs) {
       const cx = p.x + puff.ox * p.scale;
       const cy = p.y + (puff.oy + sheet.dy * cloud.scale) * p.scale;
-      const r = puff.r * p.scale;
-      // Faceted puff: a low polygon, not a smooth ellipse.
-      ctx.beginPath();
-      const n = 7;
-      for (let i = 0; i < n; i++) {
-        const a = (i / n) * Math.PI * 2;
-        const rr = r * (0.86 + 0.2 * Math.abs(Math.sin(i * 2.7 + cloud.seed % 5)));
-        const px = cx + Math.cos(a) * rr;
-        const py = cy + Math.sin(a) * rr * 0.5;
-        if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+      const rx = puff.r * p.scale;
+      const ry = rx * 0.42;
+      if (rx < 2) continue;
+      // Feathered edge: three nested ellipses, alpha falling off.
+      for (const [grow, aMul] of [[1.35, 0.35], [1.12, 0.6], [0.92, 1]]) {
+        ctx.beginPath();
+        ctx.ellipse(cx, cy, rx * grow, ry * grow, 0, 0, Math.PI * 2);
+        ctx.globalAlpha = sheet.alpha * aMul * fade;
+        ctx.fillStyle = fill;
+        ctx.fill();
       }
-      ctx.closePath(); ctx.fill();
     }
   }
   ctx.globalAlpha = 1;
+}
+
+// A sky lantern: a small glowing paper globe with a coral rim,
+// flickering as it drifts. 432 of them rise over the archipelago.
+export function drawLantern(ctx, w, h, pal, cam, lantern, time) {
+  if (lantern.taken) return;
+  const bob = Math.sin(time * 0.9 + lantern.phase) * 9;
+  const sway = Math.cos(time * 0.6 + lantern.phase * 1.7) * 7;
+  const p = project(cam, w, h, lantern.x + sway, lantern.y + bob, lantern.z);
+  if (!p || p.depth > 3400 || p.depth < 130) return;
+  const s = Math.min(24, Math.max(2.2, 13 * p.scale));
+  const flicker = 0.85 + 0.15 * Math.sin(time * 7 + lantern.phase * 5);
+  const warm = lantern.tint < 0.6 ? '255,201,102' : (lantern.tint < 0.85 ? '255,160,110' : '255,220,150');
+  // Halo first, then the paper globe, then the bright core.
+  ctx.beginPath(); ctx.arc(p.x, p.y, s * 2.5, 0, Math.PI * 2);
+  ctx.fillStyle = `rgba(${warm},${0.16 * flicker})`; ctx.fill();
+  ctx.beginPath(); ctx.ellipse(p.x, p.y, s * 0.82, s, 0, 0, Math.PI * 2);
+  ctx.fillStyle = `rgba(${warm},${0.92 * flicker})`; ctx.fill();
+  ctx.beginPath(); ctx.ellipse(p.x, p.y + s * 0.12, s * 0.42, s * 0.55, 0, 0, Math.PI * 2);
+  ctx.fillStyle = `rgba(255,246,214,${0.95 * flicker})`; ctx.fill();
+  // Coral rim and a tiny tail ribbon.
+  ctx.strokeStyle = 'rgba(217,79,67,0.75)';
+  ctx.lineWidth = Math.max(1, s * 0.14);
+  ctx.beginPath(); ctx.ellipse(p.x, p.y - s * 0.92, s * 0.4, s * 0.16, 0, 0, Math.PI * 2); ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(p.x, p.y + s);
+  ctx.quadraticCurveTo(p.x + s * 0.3, p.y + s * 1.5, p.x - s * 0.1, p.y + s * 1.9);
+  ctx.stroke();
 }
 
 // An origami crane circling its island, wings folding as it flies.

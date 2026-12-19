@@ -1,8 +1,10 @@
 // FOLDED SKY world: one seeded origami archipelago.
 // 36 named islands in six recognisable kinds (lighthouse, village,
 // pine forest, cliff, harbour, lantern terraces), 144 loose letters
-// (4 drifting over every island), 72 paper birds, 36 paper boats,
-// 64 layered paper clouds, 12 evening-post routes with 48 wind
+// (4 drifting over every island), 432 sky lanterns (12 rising over
+// every island, each one collectable for light), 72 paper birds,
+// 36 paper boats, 96 soft layered clouds, 12 evening-post routes
+// with 48 wind
 // gates, and a dusk-to-night palette that deepens as the campaign
 // goes on. Everything is paper: faceted islands, a folded sea,
 // a coral sun.
@@ -74,7 +76,7 @@ export function buildArchipelago(seed = 20261219) {
   }
   // Paper clouds: layered folded clusters drifting at cruise height.
   const clouds = [];
-  for (let i = 0; i < 64; i++) {
+  for (let i = 0; i < 96; i++) {
     clouds.push({
       x: (rng() - 0.5) * WORLD_SIZE * 1.15,
       z: (rng() - 0.5) * WORLD_SIZE * 1.15,
@@ -110,7 +112,30 @@ export function buildArchipelago(seed = 20261219) {
     speed: (0.02 + rng() * 0.02) * (rng() < 0.5 ? -1 : 1),
     sail: rng(),
   }));
-  return { islands, letters, clouds, birds, boats, seed };
+  // 432 sky lanterns: twelve released over every island at dusk,
+  // drifting in two slow rings. Flying through one relights the
+  // post: +1 second of light and a little score, then it is gone
+  // for that route. They are the evening festival of the archipelago
+  // and the largest honest number in the world.
+  const lanterns = [];
+  for (const isl of islands) {
+    for (let k = 0; k < 12; k++) {
+      const a = (k / 12) * Math.PI * 2 + isl.twist * 1.7;
+      const ring = k % 2;
+      const r = isl.radius * (ring ? 1.85 : 1.15) + rng() * 90;
+      lanterns.push({
+        id: lanterns.length,
+        island: isl.id,
+        x: isl.x + Math.cos(a) * r,
+        z: isl.z + Math.sin(a) * r,
+        y: isl.height + 150 + ring * 130 + rng() * 110,
+        phase: rng() * Math.PI * 2,
+        tint: rng(),
+        taken: false,
+      });
+    }
+  }
+  return { islands, letters, clouds, birds, boats, lanterns, seed };
 }
 
 // 12 routes of the evening post. Each route is a chain of island

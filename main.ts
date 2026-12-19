@@ -9,7 +9,8 @@
 // The world is one material — folded card — at dusk: 36 named
 // origami islands on a faceted paper sea, 144 loose letters drifting
 // over them, 12 routes of the evening post from sunset to paper
-// night, 48 golden wind gates, 72 origami birds, 36 paper boats, a beacon over every delivery island,
+// night, 48 golden wind gates, 432 sky lanterns to relight the post,
+// 72 origami birds, 36 paper boats, 96 soft clouds, a beacon over every delivery island,
 // a paper landing strip to finish each route, 9 paper upgrades
 // folded in between routes, and 12 postmarks to earn in the logbook.
 //

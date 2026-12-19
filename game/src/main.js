@@ -8,7 +8,7 @@
 
 import { buildArchipelago, buildRoutes, paletteAt, POSTMARKS, UPGRADES, SENDERS, freshModifiers, WORLD_SIZE } from './world.js';
 import { FOLDS, freshPlane, refold, stepFlight, angleDelta } from './flight.js';
-import { makeCamera, project, drawSky, drawSea, drawIsland, drawGate, drawLetter, drawCloud, drawBird, drawBoat, drawPaperPlane } from './render.js';
+import { makeCamera, project, drawSky, drawSea, drawIsland, drawGate, drawLetter, drawCloud, drawBird, drawBoat, drawLantern, drawPaperPlane } from './render.js';
 import { panel, text, keyCap, drawCompass, drawInstruments, drawFoldDiagram, drawWind, drawPostmark, menuButton, statChip, drawPostmasterPortrait, FONT_DISPLAY, FONT_UI, INK, CREAM, CORAL, GOLD } from './hud.js';
 import { ensureAudio, setWind, toggleMute, isMuted, sfx } from './audio.js';
 
@@ -76,6 +76,7 @@ const G = {
   gatesThreaded: 0,
   routeGates: 0,
   lettersThisRoute: 0,
+  lanternsThisRoute: 0,
   message: '',
   messageUntil: 0,
   loseReason: '',
@@ -122,6 +123,8 @@ function startRoute(index, mode = 'campaign') {
   G.deliveries = 0;
   G.routeGates = 0;
   G.lettersThisRoute = 0;
+  G.lanternsThisRoute = 0;
+  for (const lantern of archipelago.lanterns) lantern.taken = false;
   G.newPostmarks = [];
   G.lastY = G.plane.y;
   G.screen = 'fly';
@@ -238,6 +241,22 @@ function updateFlight(dt) {
     }
   }
 
+  // Sky lanterns: fly through one to relight the post.
+  for (const lantern of archipelago.lanterns) {
+    if (lantern.taken) continue;
+    const d = Math.hypot(plane.x - lantern.x, plane.y - lantern.y, plane.z - lantern.z);
+    if (d < 55) {
+      lantern.taken = true;
+      G.lanternsThisRoute += 1;
+      G.routeScore += 25;
+      if (Number.isFinite(G.clock)) G.clock += 1;
+      if (G.lanternsThisRoute === 1 || G.lanternsThisRoute % 10 === 0) {
+        say(`Sky lantern lit (${G.lanternsThisRoute} this route) — +1s of light`, 2.2);
+      }
+      sfx.letter();
+    }
+  }
+
   if (G.mode === 'free') return;
   const target = targetIsland();
   const distTarget = Math.hypot(plane.x - target.x, plane.z - target.z);
@@ -309,6 +328,7 @@ function drawScene(cam, pal, showPlane) {
     });
   }
   for (const boat of archipelago.boats) drawBoat(ctx, W, H, pal, cam, boat, archipelago.islands[boat.island], G.time);
+  for (const lantern of archipelago.lanterns) drawLantern(ctx, W, H, pal, cam, lantern, G.time);
   for (const cloud of archipelago.clouds) drawCloud(ctx, W, H, pal, cam, cloud);
   for (const bird of archipelago.birds) drawBird(ctx, W, H, pal, cam, bird, archipelago.islands[bird.island], G.time);
   // Gates and letters draw over clouds: the objective stays readable.
@@ -352,8 +372,9 @@ function drawTitle(pal) {
 
   // The scale of the game, readable at a glance — all of it real.
   const chips = [
-    [36, 'ISLANDS'], [144, 'LETTERS'], [48, 'WIND GATES'],
-    [72, 'PAPER BIRDS'], [36, 'PAPER BOATS'], [12, 'POSTMASTERS'],
+    [432, 'SKY LANTERNS'], [144, 'LETTERS'], [36, 'ISLANDS'],
+    [48, 'WIND GATES'], [72, 'PAPER BIRDS'], [36, 'PAPER BOATS'],
+    [12, 'POSTMASTERS'],
   ];
   const chipW = 118, gap = 12;
   let cx = left;
@@ -363,7 +384,7 @@ function drawTitle(pal) {
     statChip(ctx, cx, cy, value, label);
     cx += chipW + gap;
   }
-  text(ctx, `12 routes · 9 upgrades · 12 postmarks · Best score ${save.bestScore.toLocaleString()} · Letters ${save.lettersGathered.length}/144 · M ${isMuted() ? 'unmute' : 'mute'}`,
+  text(ctx, `12 routes · 9 upgrades · 12 postmarks · 96 clouds · Best score ${save.bestScore.toLocaleString()} · Letters ${save.lettersGathered.length}/144 · M ${isMuted() ? 'unmute' : 'mute'}`,
     left + 2, H - 26, 14, 'rgba(255,246,232,0.8)');
 }
 
@@ -382,7 +403,7 @@ function drawBrief(pal) {
   text(ctx, chainNames, W / 2, y0 + 128, 17, 'rgba(58,43,79,0.85)', 'center');
 
   // Chart: the archipelago from above, route inked in coral.
-  const chartX = x0 + 44, chartY = y0 + 148, chartS = Math.min(248, ph - 316);
+  const chartX = x0 + 44, chartY = y0 + 140, chartS = Math.min(228, ph - 336);
   ctx.beginPath(); ctx.roundRect(chartX, chartY, chartS, chartS, 12);
   ctx.fillStyle = '#dcefe9'; ctx.fill();
   ctx.strokeStyle = 'rgba(58,43,79,0.3)'; ctx.stroke();
@@ -420,23 +441,23 @@ function drawBrief(pal) {
   ];
   for (const [k, v] of facts) {
     text(ctx, k.toUpperCase(), fx, fy, 12, CORAL);
-    text(ctx, v, fx, fy + 24, 19, INK, 'left', FONT_DISPLAY, 700);
-    fy += 43;
+    text(ctx, v, fx, fy + 21, 19, INK, 'left', FONT_DISPLAY, 700);
+    fy += 39;
   }
   fy += 2;
-  text(ctx, 'REFOLD IN MID-AIR', fx, fy, 12, CORAL); fy += 27;
+  text(ctx, 'REFOLD IN MID-AIR', fx, fy, 12, CORAL); fy += 20;
   for (const fold of FOLDS) {
     keyCap(ctx, fold.key, fx + 14, fy);
     text(ctx, `${fold.name} — ${fold.blurb}`, fx + 38, fy, 15.5, INK);
-    fy += 26;
+    fy += 22;
   }
   drawPostmark(ctx, x0 + pw - 92, y0 + 92, 56, archipelago.islands[r.chain[r.chain.length - 1]].name.toUpperCase(), 'EVENING POST');
   const sender = SENDERS[r.index];
-  ctx.beginPath(); ctx.roundRect(x0 + 44, y0 + ph - 150, pw - 88, 58, 10);
+  ctx.beginPath(); ctx.roundRect(x0 + 44, y0 + ph - 172, pw - 88, 82, 12);
   ctx.fillStyle = 'rgba(58,43,79,0.08)'; ctx.fill();
-  drawPostmasterPortrait(ctx, x0 + 82, y0 + ph - 121, 25, r.index);
-  text(ctx, sender[0], x0 + 122, y0 + ph - 133, 13, CORAL);
-  text(ctx, `“${sender[1]}”`, x0 + 122, y0 + ph - 110, 16, INK, 'left', FONT_DISPLAY, 400);
+  drawPostmasterPortrait(ctx, x0 + 96, y0 + ph - 131, 38, r.index);
+  text(ctx, sender[0], x0 + 152, y0 + ph - 146, 15, CORAL);
+  text(ctx, `“${sender[1]}”`, x0 + 152, y0 + ph - 116, 20, INK, 'left', FONT_DISPLAY, 400);
 
   G.buttons = [{ ...menuButton(ctx, W / 2 - 170, y0 + ph - 76, 340, 'Take Off', 'ENTER', true), action: 'takeoff' }];
   text(ctx, 'Esc — back to title', W / 2, y0 + ph - 14, 13, 'rgba(58,43,79,0.65)', 'center');
@@ -510,15 +531,16 @@ function drawRouteDone(pal, campaignWin) {
     [`Parcels delivered`, `${G.deliveries}/${r.letters}`],
     [`Wind gates threaded`, `${G.routeGates}/${r.gates.length}`],
     [`Loose letters gathered`, `${G.lettersThisRoute}  (${save.lettersGathered.length}/144 in all)`],
+    [`Sky lanterns lit`, `${G.lanternsThisRoute} of 432`],
     [`Refolds`, `${G.plane.refolds}`],
     [`Route score`, `${G.routeScore.toLocaleString()}`],
     [`Campaign score`, `${G.score.toLocaleString()}  ·  best ${Math.max(save.bestScore, G.score).toLocaleString()}`],
   ];
-  let ly = y0 + 162;
+  let ly = y0 + 168;
   for (const [k, v] of lines) {
     text(ctx, k, x0 + 70, ly, 17, 'rgba(58,43,79,0.8)');
     text(ctx, v, x0 + pw - 70, ly, 17, INK, 'right', FONT_UI, 700);
-    ly += 36;
+    ly += 33;
   }
   if (G.newPostmarks.length) {
     text(ctx, `New postmark: ${G.newPostmarks.map((p) => p.name).join(' · ')}`, W / 2, ly + 8, 16, CORAL, 'center');
