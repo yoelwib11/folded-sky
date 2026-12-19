@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FOLDED SKY — Paper Post over the Origami Archipelago</title>
+<meta name="description" content="A paper plane mail flight game: refold your wings mid-air — Glider, Dart or Kite — and deliver letters across 36 origami islands at dusk.">
+<style>
+  html, body { margin: 0; height: 100%; background: #241a33; overflow: hidden; }
+  #sky { position: absolute; inset: 0; display: block; cursor: crosshair; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+</style>
+</head>
+<body>
+<canvas id="sky" aria-label="FOLDED SKY: a paper plane carrying the evening post over an origami archipelago. Chase view with the plane in frame, altitude, speed and heading on the HUD, golden wind gates and a beacon-lit island ahead. Refold between Glider, Dart and Kite with keys 1, 2 and 3."></canvas>
+<p id="status" class="sr" role="status" aria-live="polite">Loading FOLDED SKY</p>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>
