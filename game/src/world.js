@@ -1,8 +1,13 @@
 // FOLDED SKY world: one seeded origami archipelago.
-// 36 named islands, 144 loose letters (4 drifting over every island),
-// 12 evening-post routes, and a dusk-to-night palette that deepens
-// as the campaign goes on. Everything is paper: faceted islands,
-// a folded sea, a coral sun.
+// 36 named islands in six recognisable kinds (lighthouse, village,
+// pine forest, cliff, harbour, lantern terraces), 144 loose letters
+// (4 drifting over every island), 72 paper birds, 36 paper boats,
+// 64 layered paper clouds, 12 evening-post routes with 48 wind
+// gates, and a dusk-to-night palette that deepens as the campaign
+// goes on. Everything is paper: faceted islands, a folded sea,
+// a coral sun.
+
+export const ISLAND_KINDS = ['lighthouse', 'village', 'pine', 'cliff', 'harbour', 'terraces'];
 
 export function makeRng(seed) {
   let s = seed >>> 0;
@@ -43,6 +48,9 @@ export function buildArchipelago(seed = 20261219) {
         houses: 3 + Math.floor(rng() * 6),
         trees: 5 + Math.floor(rng() * 9),
         seed: Math.floor(rng() * 1e9),
+        // Six kinds dealt like cards so neighbours never match;
+        // the post office island is a village with a big post house.
+        kind: i === 14 ? 'village' : ISLAND_KINDS[(i * 5 + Math.floor(i / 6)) % 6],
         home: i === 14,             // Kampung Pos, the post office island
       });
     }
@@ -64,19 +72,45 @@ export function buildArchipelago(seed = 20261219) {
       });
     }
   }
-  // Paper clouds: flat folded clusters drifting at cruise height.
+  // Paper clouds: layered folded clusters drifting at cruise height.
   const clouds = [];
-  for (let i = 0; i < 46; i++) {
+  for (let i = 0; i < 64; i++) {
     clouds.push({
       x: (rng() - 0.5) * WORLD_SIZE * 1.15,
       z: (rng() - 0.5) * WORLD_SIZE * 1.15,
-      y: 420 + rng() * 300,
-      scale: 70 + rng() * 130,
+      y: 400 + rng() * 340,
+      scale: 58 + rng() * 104,
       drift: 2 + rng() * 5,
       seed: Math.floor(rng() * 1e9),
     });
   }
-  return { islands, letters, clouds, seed };
+  // 72 paper birds: two origami cranes circling every island.
+  const birds = [];
+  for (const isl of islands) {
+    for (let k = 0; k < 2; k++) {
+      birds.push({
+        id: birds.length,
+        island: isl.id,
+        orbitR: isl.radius * (1.05 + rng() * 0.55),
+        orbitY: isl.height + 130 + rng() * 150,
+        phase: rng() * Math.PI * 2,
+        speed: (0.14 + rng() * 0.12) * (k ? -1 : 1),
+        flap: rng() * Math.PI * 2,
+        tint: rng(),
+      });
+    }
+  }
+  // 36 paper boats: one sailing a slow ring around every island,
+  // lantern lit, sail up — the harbour traffic of the paper sea.
+  const boats = islands.map((isl) => ({
+    id: isl.id,
+    island: isl.id,
+    orbitR: isl.radius * (1.35 + rng() * 0.4),
+    phase: rng() * Math.PI * 2,
+    speed: (0.02 + rng() * 0.02) * (rng() < 0.5 ? -1 : 1),
+    sail: rng(),
+  }));
+  return { islands, letters, clouds, birds, boats, seed };
 }
 
 // 12 routes of the evening post. Each route is a chain of island

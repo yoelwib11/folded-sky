@@ -209,3 +209,146 @@ export function statChip(ctx, x, y, value, label) {
   text(ctx, label, x + w / 2, y + 50, 12, CREAM, 'center');
   return w;
 }
+
+// Twelve postmasters, one flat-paper portrait style: a bust in a
+// stamp frame, each keeper distinct — hijab, peci, bun, glasses,
+// moustache — so the briefing has a human face, not just a name.
+const PORTRAITS = [
+  { skin: '#c98a5e', hair: '#4a3428', style: 'bun', shirt: '#d94f43', glasses: true, bg: '#f2b879' },        // Bu Lastri
+  { skin: '#a86a42', hair: '#e8e2d4', style: 'peci', shirt: '#2f7d8c', beard: true, bg: '#a8c8d8' },        // Pak Haji Umar
+  { skin: '#d9a06a', hair: '#d8d2c4', style: 'bun', shirt: '#7a4a7e', glasses: true, bg: '#f2d8c9' },        // Nenek Sari
+  { skin: '#b87a4e', hair: '#2e2118', style: 'short', shirt: '#e08a3c', bg: '#cfe0b8' },                     // Bang Dedi
+  { skin: '#e0aa72', hair: '#3a2b4f', style: 'hijab', shirt: '#4a7a9e', bg: '#f7ead2', hijab: '#7fae9e' },   // Bu Ratna
+  { skin: '#c98a5e', hair: '#2e2118', style: 'short', shirt: '#5d8a52', glasses: true, bg: '#f2b879' },     // Pak Bimo
+  { skin: '#e8b47e', hair: '#241a30', style: 'long', shirt: '#d94f43', bg: '#a8c8d8' },                      // Mbak Wulan
+  { skin: '#a86a42', hair: '#6b5a4a', style: 'short', shirt: '#8a5a3a', moustache: true, bg: '#f2d8c9' },     // Pak Slamet
+  { skin: '#d9a06a', hair: '#3a2b4f', style: 'hijab', shirt: '#c96f8e', bg: '#cfe0b8', hijab: '#e8b4c4' },   // Bu Ani
+  { skin: '#b87a4e', hair: '#2e2118', style: 'cap', shirt: '#2f7d8c', bg: '#f7ead2' },                       // Bang Yudi
+  { skin: '#c98a5e', hair: '#e8e2d4', style: 'bun', shirt: '#7a4a7e', glasses: true, bg: '#f2b879' },        // Nenek Painem
+  { skin: '#c98a5e', hair: '#4a3428', style: 'bun', shirt: '#d94f43', glasses: true, bg: '#f2b879' },        // Bu Lastri again
+];
+
+export function drawPostmasterPortrait(ctx, cx, cy, r, index) {
+  const spec = PORTRAITS[index % PORTRAITS.length];
+  ctx.save();
+  // Stamp frame: dashed perforation ring over a tinted ground.
+  ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.fillStyle = spec.bg; ctx.fill();
+  ctx.setLineDash([5, 4]);
+  ctx.strokeStyle = CORAL; ctx.lineWidth = 2; ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.beginPath(); ctx.arc(cx, cy, r - 3, 0, Math.PI * 2); ctx.clip();
+
+  // Shoulders and shirt with a paper collar.
+  ctx.beginPath();
+  ctx.moveTo(cx - r * 0.95, cy + r);
+  ctx.quadraticCurveTo(cx - r * 0.9, cy + r * 0.42, cx - r * 0.34, cy + r * 0.36);
+  ctx.lineTo(cx + r * 0.34, cy + r * 0.36);
+  ctx.quadraticCurveTo(cx + r * 0.9, cy + r * 0.42, cx + r * 0.95, cy + r);
+  ctx.closePath(); ctx.fillStyle = spec.shirt; ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(cx - r * 0.2, cy + r * 0.36); ctx.lineTo(cx, cy + r * 0.62); ctx.lineTo(cx + r * 0.2, cy + r * 0.36);
+  ctx.closePath(); ctx.fillStyle = CREAM; ctx.fill();
+  // A tiny envelope badge on the chest: the post, worn proudly.
+  ctx.fillStyle = CREAM;
+  ctx.fillRect(cx + r * 0.3, cy + r * 0.66, r * 0.3, r * 0.2);
+  ctx.strokeStyle = 'rgba(58,43,79,0.6)'; ctx.lineWidth = 1;
+  ctx.strokeRect(cx + r * 0.3, cy + r * 0.66, r * 0.3, r * 0.2);
+  ctx.fillStyle = CORAL;
+  ctx.fillRect(cx + r * 0.5, cy + r * 0.69, r * 0.07, r * 0.08);
+
+  // Neck and face.
+  ctx.fillStyle = spec.skin;
+  ctx.fillRect(cx - r * 0.13, cy + r * 0.18, r * 0.26, r * 0.24);
+  ctx.beginPath(); ctx.ellipse(cx, cy - r * 0.14, r * 0.42, r * 0.5, 0, 0, Math.PI * 2);
+  ctx.fillStyle = spec.skin; ctx.fill();
+  // Ears.
+  for (const side of [-1, 1]) {
+    ctx.beginPath(); ctx.arc(cx + side * r * 0.42, cy - r * 0.1, r * 0.1, 0, Math.PI * 2);
+    ctx.fillStyle = spec.skin; ctx.fill();
+  }
+  // Hair / head covering, one folded shape per keeper.
+  ctx.fillStyle = spec.style === 'hijab' ? spec.hijab : spec.hair;
+  if (spec.style === 'hijab') {
+    ctx.beginPath();
+    ctx.ellipse(cx, cy - r * 0.16, r * 0.56, r * 0.66, 0, Math.PI, Math.PI * 2);
+    ctx.quadraticCurveTo(cx + r * 0.58, cy + r * 0.5, cx + r * 0.34, cy + r * 0.52);
+    ctx.lineTo(cx - r * 0.34, cy + r * 0.52);
+    ctx.quadraticCurveTo(cx - r * 0.58, cy + r * 0.5, cx - r * 0.56, cy - r * 0.16);
+    ctx.closePath(); ctx.fill();
+    // Face window cut back in.
+    ctx.beginPath(); ctx.ellipse(cx, cy - r * 0.12, r * 0.38, r * 0.46, 0, 0, Math.PI * 2);
+    ctx.fillStyle = spec.skin; ctx.fill();
+  } else if (spec.style === 'peci') {
+    ctx.beginPath();
+    ctx.moveTo(cx - r * 0.4, cy - r * 0.42);
+    ctx.lineTo(cx - r * 0.34, cy - r * 0.78);
+    ctx.quadraticCurveTo(cx, cy - r * 0.92, cx + r * 0.34, cy - r * 0.78);
+    ctx.lineTo(cx + r * 0.4, cy - r * 0.42);
+    ctx.closePath(); ctx.fillStyle = INK; ctx.fill();
+  } else if (spec.style === 'cap') {
+    ctx.beginPath(); ctx.ellipse(cx, cy - r * 0.44, r * 0.44, r * 0.3, 0, Math.PI, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(cx + r * 0.3, cy - r * 0.42, r * 0.34, r * 0.09, 0.15, 0, Math.PI * 2);
+    ctx.fillStyle = CORAL; ctx.fill();
+  } else if (spec.style === 'long') {
+    ctx.beginPath();
+    ctx.ellipse(cx, cy - r * 0.2, r * 0.52, r * 0.62, 0, Math.PI * 0.95, Math.PI * 2.05);
+    ctx.lineTo(cx + r * 0.5, cy + r * 0.55); ctx.lineTo(cx + r * 0.3, cy + r * 0.55);
+    ctx.lineTo(cx + r * 0.34, cy - r * 0.1);
+    ctx.lineTo(cx - r * 0.34, cy - r * 0.1);
+    ctx.lineTo(cx - r * 0.3, cy + r * 0.55); ctx.lineTo(cx - r * 0.5, cy + r * 0.55);
+    ctx.closePath(); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(cx, cy - r * 0.1, r * 0.38, r * 0.46, 0, 0, Math.PI * 2);
+    ctx.fillStyle = spec.skin; ctx.fill();
+    ctx.beginPath(); ctx.ellipse(cx, cy - r * 0.42, r * 0.4, r * 0.24, 0, Math.PI, Math.PI * 2);
+    ctx.fillStyle = spec.hair; ctx.fill();
+  } else {
+    // Bun or short crop: a folded cap of hair over the crown.
+    ctx.beginPath(); ctx.ellipse(cx, cy - r * 0.34, r * 0.44, r * 0.36, 0, Math.PI, Math.PI * 2); ctx.fill();
+    if (spec.style === 'bun') {
+      ctx.beginPath(); ctx.arc(cx, cy - r * 0.72, r * 0.2, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(cx + r * 0.14, cy - r * 0.8, r * 0.07, 0, Math.PI * 2);
+      ctx.fillStyle = GOLD; ctx.fill();
+    }
+  }
+  // Face: brows, eyes, nose, a keeper's smile, blush.
+  ctx.strokeStyle = 'rgba(58,43,79,0.85)';
+  ctx.lineWidth = Math.max(1.2, r * 0.035);
+  ctx.lineCap = 'round';
+  for (const side of [-1, 1]) {
+    ctx.beginPath();
+    ctx.moveTo(cx + side * r * 0.24 - r * 0.09, cy - r * 0.26);
+    ctx.quadraticCurveTo(cx + side * r * 0.24, cy - r * 0.31, cx + side * r * 0.24 + r * 0.09, cy - r * 0.26);
+    ctx.stroke();
+    ctx.beginPath(); ctx.arc(cx + side * r * 0.2, cy - r * 0.14, r * 0.045, 0, Math.PI * 2);
+    ctx.fillStyle = INK; ctx.fill();
+    ctx.beginPath(); ctx.arc(cx + side * r * 0.32, cy + r * 0.04, r * 0.09, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(217,79,67,0.28)'; ctx.fill();
+  }
+  ctx.beginPath();
+  ctx.moveTo(cx, cy - r * 0.1);
+  ctx.quadraticCurveTo(cx + r * 0.06, cy + r * 0.02, cx, cy + r * 0.06);
+  ctx.strokeStyle = 'rgba(58,43,79,0.55)'; ctx.stroke();
+  if (spec.beard) {
+    ctx.beginPath(); ctx.ellipse(cx, cy + r * 0.24, r * 0.34, r * 0.3, 0, 0, Math.PI); ctx.fillStyle = spec.hair; ctx.fill();
+  }
+  if (spec.moustache) {
+    ctx.beginPath(); ctx.ellipse(cx, cy + r * 0.12, r * 0.2, r * 0.07, 0, 0, Math.PI * 2);
+    ctx.fillStyle = spec.hair; ctx.fill();
+  }
+  ctx.beginPath();
+  ctx.arc(cx, cy + r * 0.08, r * 0.17, Math.PI * 0.15, Math.PI * 0.85);
+  ctx.strokeStyle = 'rgba(58,43,79,0.9)';
+  ctx.lineWidth = Math.max(1.4, r * 0.04); ctx.stroke();
+  if (spec.glasses) {
+    ctx.strokeStyle = INK; ctx.lineWidth = Math.max(1.2, r * 0.032);
+    for (const side of [-1, 1]) {
+      ctx.beginPath(); ctx.arc(cx + side * r * 0.2, cy - r * 0.14, r * 0.15, 0, Math.PI * 2); ctx.stroke();
+    }
+    ctx.beginPath();
+    ctx.moveTo(cx - r * 0.05, cy - r * 0.16); ctx.lineTo(cx + r * 0.05, cy - r * 0.16);
+    ctx.stroke();
+  }
+  ctx.lineCap = 'butt';
+  ctx.restore();
+}

@@ -8,8 +8,8 @@
 
 import { buildArchipelago, buildRoutes, paletteAt, POSTMARKS, UPGRADES, SENDERS, freshModifiers, WORLD_SIZE } from './world.js';
 import { FOLDS, freshPlane, refold, stepFlight, angleDelta } from './flight.js';
-import { makeCamera, project, drawSky, drawSea, drawIsland, drawGate, drawLetter, drawCloud, drawPaperPlane } from './render.js';
-import { panel, text, keyCap, drawCompass, drawInstruments, drawFoldDiagram, drawWind, drawPostmark, menuButton, statChip, FONT_DISPLAY, FONT_UI, INK, CREAM, CORAL, GOLD } from './hud.js';
+import { makeCamera, project, drawSky, drawSea, drawIsland, drawGate, drawLetter, drawCloud, drawBird, drawBoat, drawPaperPlane } from './render.js';
+import { panel, text, keyCap, drawCompass, drawInstruments, drawFoldDiagram, drawWind, drawPostmark, menuButton, statChip, drawPostmasterPortrait, FONT_DISPLAY, FONT_UI, INK, CREAM, CORAL, GOLD } from './hud.js';
 import { ensureAudio, setWind, toggleMute, isMuted, sfx } from './audio.js';
 
 const canvas = document.getElementById('sky');
@@ -308,7 +308,9 @@ function drawScene(cam, pal, showPlane) {
       time: G.time,
     });
   }
+  for (const boat of archipelago.boats) drawBoat(ctx, W, H, pal, cam, boat, archipelago.islands[boat.island], G.time);
   for (const cloud of archipelago.clouds) drawCloud(ctx, W, H, pal, cam, cloud);
+  for (const bird of archipelago.birds) drawBird(ctx, W, H, pal, cam, bird, archipelago.islands[bird.island], G.time);
   // Gates and letters draw over clouds: the objective stays readable.
   if (G.screen === 'fly' || G.screen === 'pause') {
     const r = route();
@@ -350,8 +352,8 @@ function drawTitle(pal) {
 
   // The scale of the game, readable at a glance — all of it real.
   const chips = [
-    [36, 'ISLANDS'], [144, 'LETTERS'], [12, 'ROUTES'],
-    [36, 'WIND GATES'], [9, 'UPGRADES'], [12, 'POSTMASTERS'],
+    [36, 'ISLANDS'], [144, 'LETTERS'], [48, 'WIND GATES'],
+    [72, 'PAPER BIRDS'], [36, 'PAPER BOATS'], [12, 'POSTMASTERS'],
   ];
   const chipW = 118, gap = 12;
   let cx = left;
@@ -361,7 +363,7 @@ function drawTitle(pal) {
     statChip(ctx, cx, cy, value, label);
     cx += chipW + gap;
   }
-  text(ctx, `Best score ${save.bestScore.toLocaleString()} · Letters gathered ${save.lettersGathered.length}/144 · M ${isMuted() ? 'unmute' : 'mute'}`,
+  text(ctx, `12 routes · 9 upgrades · 12 postmarks · Best score ${save.bestScore.toLocaleString()} · Letters ${save.lettersGathered.length}/144 · M ${isMuted() ? 'unmute' : 'mute'}`,
     left + 2, H - 26, 14, 'rgba(255,246,232,0.8)');
 }
 
@@ -380,7 +382,7 @@ function drawBrief(pal) {
   text(ctx, chainNames, W / 2, y0 + 128, 17, 'rgba(58,43,79,0.85)', 'center');
 
   // Chart: the archipelago from above, route inked in coral.
-  const chartX = x0 + 44, chartY = y0 + 150, chartS = Math.min(268, ph - 292);
+  const chartX = x0 + 44, chartY = y0 + 148, chartS = Math.min(248, ph - 316);
   ctx.beginPath(); ctx.roundRect(chartX, chartY, chartS, chartS, 12);
   ctx.fillStyle = '#dcefe9'; ctx.fill();
   ctx.strokeStyle = 'rgba(58,43,79,0.3)'; ctx.stroke();
@@ -403,7 +405,8 @@ function drawBrief(pal) {
     const p = toChart(archipelago.islands[id]);
     ctx.beginPath(); ctx.arc(p.x, p.y, i === 0 ? 7 : 6, 0, Math.PI * 2);
     ctx.fillStyle = i === 0 ? INK : CORAL; ctx.fill();
-    text(ctx, i === 0 ? 'POST' : `${i} ${archipelago.islands[id].name}`, p.x, p.y - 15, 11, INK, 'center');
+    const labelX = Math.max(chartX + 30, Math.min(chartX + chartS - 30, p.x));
+    text(ctx, i === 0 ? 'POST' : `${i} ${archipelago.islands[id].name}`, labelX, p.y - 15, 11, INK, 'center');
   });
 
   // Route facts + the three folds, as a fold diagram on paper.
@@ -429,10 +432,11 @@ function drawBrief(pal) {
   }
   drawPostmark(ctx, x0 + pw - 92, y0 + 92, 56, archipelago.islands[r.chain[r.chain.length - 1]].name.toUpperCase(), 'EVENING POST');
   const sender = SENDERS[r.index];
-  ctx.beginPath(); ctx.roundRect(x0 + 44, y0 + ph - 138, pw - 88, 46, 10);
+  ctx.beginPath(); ctx.roundRect(x0 + 44, y0 + ph - 150, pw - 88, 58, 10);
   ctx.fillStyle = 'rgba(58,43,79,0.08)'; ctx.fill();
-  text(ctx, sender[0], x0 + 62, y0 + ph - 122, 13, CORAL);
-  text(ctx, `“${sender[1]}”`, x0 + 62, y0 + ph - 102, 15, INK, 'left', FONT_DISPLAY, 400);
+  drawPostmasterPortrait(ctx, x0 + 82, y0 + ph - 121, 25, r.index);
+  text(ctx, sender[0], x0 + 122, y0 + ph - 133, 13, CORAL);
+  text(ctx, `“${sender[1]}”`, x0 + 122, y0 + ph - 110, 16, INK, 'left', FONT_DISPLAY, 400);
 
   G.buttons = [{ ...menuButton(ctx, W / 2 - 170, y0 + ph - 76, 340, 'Take Off', 'ENTER', true), action: 'takeoff' }];
   text(ctx, 'Esc — back to title', W / 2, y0 + ph - 14, 13, 'rgba(58,43,79,0.65)', 'center');
@@ -521,6 +525,7 @@ function drawRouteDone(pal, campaignWin) {
   }
   drawPostmark(ctx, x0 + pw - 96, y0 + 92, 52,
     archipelago.islands[r.chain[r.chain.length - 1]].name.toUpperCase(), 'DELIVERED');
+  drawPostmasterPortrait(ctx, x0 + 92, y0 + 88, 42, r.index);
   G.buttons = [];
   if (campaignWin) {
     G.buttons.push({ ...menuButton(ctx, W / 2 - 170, y0 + ph - 84, 340, 'Fly the Post Again', 'ENTER', true), action: 'restart' });

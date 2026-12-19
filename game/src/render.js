@@ -138,11 +138,22 @@ export function drawIsland(ctx, w, h, pal, cam, isl, opts = {}) {
   const dist = Math.hypot(isl.x - cam.x, isl.z - cam.z);
   if (dist > 5600) return;
   const rng = makeRng(isl.seed);
+  // Each kind folds differently: cliffs stand steep and narrow,
+  // terraces step down in shelves, villages spread low and wide.
+  const PROFILE = {
+    lighthouse: [1.18, 0.96, 0.58, 0.27],
+    village: [1.22, 1.04, 0.76, 0.46],
+    pine: [1.18, 1.0, 0.66, 0.34],
+    cliff: [1.1, 0.82, 0.5, 0.2],
+    harbour: [1.24, 1.06, 0.78, 0.48],
+    terraces: [1.2, 1.02, 0.72, 0.4],
+  };
+  const prof = PROFILE[isl.kind] || PROFILE.village;
   const rings = [
-    { r: isl.radius * 1.18, y: -14 },
-    { r: isl.radius, y: isl.height * 0.34 },
-    { r: isl.radius * 0.62, y: isl.height * 0.68 },
-    { r: isl.radius * 0.30, y: isl.height },
+    { r: isl.radius * prof[0], y: -14 },
+    { r: isl.radius * prof[1], y: isl.height * 0.34 },
+    { r: isl.radius * prof[2], y: isl.height * 0.68 },
+    { r: isl.radius * prof[3], y: isl.height },
   ];
   const ringPts = rings.map((ring, ri) => {
     const pts = [];
@@ -165,7 +176,13 @@ export function drawIsland(ctx, w, h, pal, cam, isl, opts = {}) {
       if (proj.some((p) => !p)) continue;
       const depth = proj.reduce((s, p) => s + p.depth, 0) / 4;
       const light = 0.72 + 0.5 * Math.max(0, Math.cos(quad[0].angle + 2.2));
-      const base = ri === rings.length - 2 ? pal.isleTop : (i % 2 ? pal.isleA : pal.isleB);
+      // Sandy paper shore at the waterline, green folded slopes
+      // above, grey rock on the cliffs: no more brown mounds.
+      let base;
+      if (ri === 0) base = i % 2 ? '#eed9a4' : '#e2c78d';
+      else if (isl.kind === 'cliff') base = i % 2 ? '#9a8a94' : '#7e7084';
+      else if (ri === rings.length - 2) base = pal.isleTop;
+      else base = i % 2 ? shade(pal.isleTop, 0.92) : pal.isleA;
       faces.push({ proj, depth, fill: shade(mixFog(base, pal.skyLow, Math.min(0.8, dist / 5600)), light) });
     }
   }
@@ -183,66 +200,207 @@ export function drawIsland(ctx, w, h, pal, cam, isl, opts = {}) {
 
 function drawIslandDetails(ctx, w, h, pal, cam, isl, rng, dist) {
   const fog = Math.min(0.7, dist / 3000);
-  // Paper houses: cream boxes with coral roofs on the lower slopes.
-  for (let i = 0; i < isl.houses; i++) {
-    const a = rng() * Math.PI * 2;
-    const r = isl.radius * (0.45 + rng() * 0.4);
-    const hx = isl.x + Math.cos(a) * r, hz = isl.z + Math.sin(a) * r;
-    const hy = isl.height * (0.42 + rng() * 0.3);
-    const s = 15 + rng() * 10;
+  const F = (hex) => shade(mixFog(hex, pal.skyLow, fog), 1);
+  const house = (hx, hy, hz, s, roof) => {
     const base = project(cam, w, h, hx, hy, hz);
     const top = project(cam, w, h, hx, hy + s, hz);
-    if (!base || !top) continue;
-    const bw = s * base.scale * 0.9;
-    ctx.fillStyle = shade(mixFog(pal.paper, pal.skyLow, fog), 0.96);
+    if (!base || !top) return;
+    const bw = s * base.scale * 0.95;
+    ctx.fillStyle = F(pal.paper);
     ctx.fillRect(base.x - bw / 2, top.y, bw, base.y - top.y);
     ctx.beginPath();
-    ctx.moveTo(base.x - bw * 0.62, top.y);
-    ctx.lineTo(base.x, top.y - bw * 0.55);
-    ctx.lineTo(base.x + bw * 0.62, top.y);
+    ctx.moveTo(base.x - bw * 0.64, top.y);
+    ctx.lineTo(base.x, top.y - bw * 0.58);
+    ctx.lineTo(base.x + bw * 0.64, top.y);
     ctx.closePath();
-    ctx.fillStyle = shade(mixFog('#d94f43', pal.skyLow, fog), 1);
+    ctx.fillStyle = F(roof);
     ctx.fill();
-    // Lit window once dusk falls.
-    if (pal.dusk > 0.3) {
+    if (pal.dusk > 0.25) {
       ctx.fillStyle = `rgba(255,196,96,${0.55 + pal.dusk * 0.45})`;
-      ctx.fillRect(base.x - bw * 0.14, top.y + (base.y - top.y) * 0.35, bw * 0.28, (base.y - top.y) * 0.3);
+      ctx.fillRect(base.x - bw * 0.15, top.y + (base.y - top.y) * 0.32, bw * 0.3, (base.y - top.y) * 0.34);
     }
-  }
-  // Folded cone trees.
-  for (let i = 0; i < isl.trees; i++) {
-    const a = rng() * Math.PI * 2;
-    const r = isl.radius * (0.3 + rng() * 0.55);
-    const tx = isl.x + Math.cos(a) * r, tz = isl.z + Math.sin(a) * r;
-    const ty = isl.height * (0.4 + rng() * 0.45);
-    const th = 26 + rng() * 30;
+  };
+  const tree = (tx, ty, tz, th) => {
     const base = project(cam, w, h, tx, ty, tz);
     const top = project(cam, w, h, tx, ty + th, tz);
-    if (!base || !top) continue;
-    const tw = th * 0.42 * base.scale;
-    ctx.beginPath();
-    ctx.moveTo(base.x - tw / 2, base.y);
-    ctx.lineTo(top.x, top.y);
-    ctx.lineTo(base.x + tw / 2, base.y);
-    ctx.closePath();
-    ctx.fillStyle = shade(mixFog(pal.isleTop, pal.skyLow, fog), 0.78);
-    ctx.fill();
-  }
-  // Striped lighthouse on the summit shoulder.
-  const lx = isl.x + isl.radius * 0.22, lz = isl.z - isl.radius * 0.1;
-  const ly = isl.height * 0.92;
-  const lb = project(cam, w, h, lx, ly, lz);
-  const lt = project(cam, w, h, lx, ly + 74, lz);
-  if (lb && lt) {
-    const lw = 13 * lb.scale;
-    for (let s = 0; s < 4; s++) {
-      const y0 = lb.y - (lb.y - lt.y) * (s / 4);
-      const y1 = lb.y - (lb.y - lt.y) * ((s + 1) / 4);
-      ctx.fillStyle = s % 2 ? shade(mixFog('#d94f43', pal.skyLow, fog), 1) : shade(mixFog(pal.paper, pal.skyLow, fog), 1);
-      ctx.fillRect(lb.x - lw / 2, y1, lw, y0 - y1);
+    if (!base || !top) return;
+    // Two folded tiers, like a paper pine cut from one sheet.
+    for (const [fy, fw] of [[0, 0.46], [0.42, 0.32]]) {
+      const by = base.y - (base.y - top.y) * fy;
+      const ty2 = base.y - (base.y - top.y) * (fy + 0.62);
+      const tw = th * fw * base.scale;
+      ctx.beginPath();
+      ctx.moveTo(base.x - tw / 2, by);
+      ctx.lineTo(top.x, ty2);
+      ctx.lineTo(base.x + tw / 2, by);
+      ctx.closePath();
+      ctx.fillStyle = shade(mixFog(pal.isleTop, pal.skyLow, fog), fy ? 0.95 : 0.74);
+      ctx.fill();
     }
-    ctx.beginPath(); ctx.arc(lt.x, lt.y - lw * 0.4, Math.max(2, lw * 0.42), 0, Math.PI * 2);
-    ctx.fillStyle = pal.dusk > 0.25 ? '#ffd98a' : '#fff3d6'; ctx.fill();
+  };
+  const lantern = (lx, ly, lz) => {
+    const base = project(cam, w, h, lx, ly, lz);
+    const top = project(cam, w, h, lx, ly + 20, lz);
+    if (!base || !top) return;
+    ctx.strokeStyle = F('#5a4632');
+    ctx.lineWidth = Math.max(1, 2.4 * base.scale);
+    ctx.beginPath(); ctx.moveTo(base.x, base.y); ctx.lineTo(top.x, top.y); ctx.stroke();
+    const r = Math.max(1.6, 5.2 * base.scale);
+    ctx.beginPath(); ctx.arc(top.x, top.y - r * 0.5, r, 0, Math.PI * 2);
+    ctx.fillStyle = pal.dusk > 0.2 ? '#ffd98a' : '#fff0c8'; ctx.fill();
+    if (pal.dusk > 0.2) {
+      ctx.beginPath(); ctx.arc(top.x, top.y - r * 0.5, r * 2.6, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(255,201,77,0.20)'; ctx.fill();
+    }
+  };
+  const scatter = (count, rMin, rMax, yMin, yMax, fn) => {
+    for (let i = 0; i < count; i++) {
+      const a = rng() * Math.PI * 2;
+      const r = isl.radius * (rMin + rng() * (rMax - rMin));
+      fn(isl.x + Math.cos(a) * r, isl.height * (yMin + rng() * (yMax - yMin)), isl.z + Math.sin(a) * r, rng);
+    }
+  };
+
+  if (isl.kind === 'village' || isl.home) {
+    // A real village: clustered houses, a lane of lanterns, and on
+    // the home island the big red-roofed post office itself.
+    scatter(isl.houses + 7, 0.3, 0.82, 0.36, 0.72,
+      (x, y, z) => house(x, y, z, 17 + rng() * 13, rng() < 0.6 ? '#d94f43' : '#b8643c'));
+    scatter(6, 0.35, 0.8, 0.34, 0.66, (x, y, z) => lantern(x, y, z));
+    scatter(4, 0.3, 0.75, 0.4, 0.8, (x, y, z) => tree(x, y, z, 26 + rng() * 24));
+    if (isl.home) {
+      house(isl.x, isl.height * 0.94, isl.z, 46, '#d94f43');
+      const sign = project(cam, w, h, isl.x, isl.height * 0.94 + 74, isl.z);
+      if (sign) {
+        ctx.beginPath(); ctx.arc(sign.x, sign.y, Math.max(3, 10 * sign.scale), 0, Math.PI * 2);
+        ctx.fillStyle = '#ffc94d'; ctx.fill();
+        ctx.strokeStyle = F('#d94f43'); ctx.lineWidth = Math.max(1.2, 3 * sign.scale); ctx.stroke();
+      }
+    }
+  } else if (isl.kind === 'pine') {
+    // A paper pine forest, dense enough to read as forest.
+    scatter(isl.trees + 22, 0.18, 0.88, 0.3, 0.92,
+      (x, y, z) => tree(x, y, z, 34 + rng() * 42));
+    scatter(3, 0.4, 0.75, 0.36, 0.6,
+      (x, y, z) => house(x, y, z, 15 + rng() * 8, '#8a5a3a'));
+  } else if (isl.kind === 'cliff') {
+    // Grey rock spires standing off the slopes, gulls' nests on top.
+    for (let i = 0; i < 7; i++) {
+      const a = rng() * Math.PI * 2;
+      const r = isl.radius * (0.55 + rng() * 0.55);
+      const sx = isl.x + Math.cos(a) * r, sz = isl.z + Math.sin(a) * r;
+      const sh = isl.height * (0.5 + rng() * 0.75);
+      const base = project(cam, w, h, sx, -6, sz);
+      const top = project(cam, w, h, sx + (rng() - 0.5) * 26, sh, sz);
+      if (!base || !top) continue;
+      const bw = (20 + rng() * 16) * base.scale;
+      ctx.beginPath();
+      ctx.moveTo(base.x - bw / 2, base.y);
+      ctx.lineTo(top.x - bw * 0.1, top.y);
+      ctx.lineTo(base.x + bw * 0.18, base.y - (base.y - top.y) * 0.55);
+      ctx.lineTo(base.x + bw / 2, base.y);
+      ctx.closePath();
+      ctx.fillStyle = F(i % 2 ? '#8d7d8c' : '#746478');
+      ctx.fill();
+      ctx.beginPath(); ctx.arc(top.x, top.y - 2, Math.max(1.4, 3.4 * base.scale), 0, Math.PI * 2);
+      ctx.fillStyle = F(pal.paper); ctx.fill();
+    }
+    scatter(5, 0.25, 0.6, 0.55, 0.95, (x, y, z) => tree(x, y, z, 22 + rng() * 18));
+  } else if (isl.kind === 'harbour') {
+    // A plank pier reaching into the paper sea, crates and lanterns.
+    const a = isl.twist;
+    const dirX = Math.cos(a), dirZ = Math.sin(a);
+    const pierPts = [];
+    for (let i = 0; i <= 5; i++) {
+      const px = isl.x + dirX * isl.radius * (0.72 + i * 0.14);
+      const pz = isl.z + dirZ * isl.radius * (0.72 + i * 0.14);
+      pierPts.push(project(cam, w, h, px, 7, pz));
+      if (i % 2 === 0) lantern(px, 7, pz);
+    }
+    if (pierPts.every(Boolean)) {
+      ctx.strokeStyle = F('#8a5a3a');
+      ctx.lineWidth = Math.max(2, 11 * pierPts[0].scale);
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      pierPts.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
+      ctx.stroke(); ctx.lineCap = 'butt';
+    }
+    scatter(isl.houses + 3, 0.35, 0.8, 0.34, 0.66,
+      (x, y, z) => house(x, y, z, 16 + rng() * 11, rng() < 0.5 ? '#2f7d8c' : '#d94f43'));
+    scatter(8, 0.55, 0.9, 0.2, 0.34, (x, y, z) => {
+      const p = project(cam, w, h, x, y, z);
+      if (!p) return;
+      const s = Math.max(2, 11 * p.scale);
+      ctx.fillStyle = F('#c98a5e');
+      ctx.fillRect(p.x - s / 2, p.y - s, s, s);
+      ctx.strokeStyle = 'rgba(58,43,79,0.5)'; ctx.lineWidth = 1;
+      ctx.strokeRect(p.x - s / 2, p.y - s, s, s);
+    });
+  } else if (isl.kind === 'terraces') {
+    // Stepped paper terraces contouring the hill, lanterns on the
+    // shelf edges, a few huts between the steps.
+    for (let step = 0; step < 4; step++) {
+      const rr = isl.radius * (0.92 - step * 0.19);
+      const yy = isl.height * (0.3 + step * 0.18);
+      const pts = [];
+      for (let i = 0; i <= 22; i++) {
+        const a = (i / 22) * Math.PI * 2 + isl.twist;
+        pts.push(project(cam, w, h, isl.x + Math.cos(a) * rr, yy, isl.z + Math.sin(a) * rr));
+      }
+      if (pts.some((p) => !p)) continue;
+      ctx.beginPath();
+      pts.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
+      ctx.strokeStyle = shade(mixFog(step % 2 ? '#a8c46a' : '#7fae5a', pal.skyLow, fog), 1.05);
+      ctx.lineWidth = Math.max(2, 13 * pts[0].scale);
+      ctx.stroke();
+      for (let i = 0; i < 3; i++) {
+        const a = rng() * Math.PI * 2;
+        lantern(isl.x + Math.cos(a) * rr, yy, isl.z + Math.sin(a) * rr);
+      }
+    }
+    scatter(4, 0.3, 0.65, 0.45, 0.8,
+      (x, y, z) => house(x, y, z, 14 + rng() * 8, '#b8643c'));
+  } else {
+    // Lighthouse island: one tall striped tower, keeper's cottage,
+    // and a rotating beam once dusk falls.
+    const lx = isl.x + isl.radius * 0.16, lz = isl.z - isl.radius * 0.08;
+    const ly = isl.height * 0.9;
+    const lb = project(cam, w, h, lx, ly, lz);
+    const lt = project(cam, w, h, lx, ly + 118, lz);
+    if (lb && lt) {
+      const lw = 17 * lb.scale;
+      for (let s = 0; s < 5; s++) {
+        const y0 = lb.y - (lb.y - lt.y) * (s / 5);
+        const y1 = lb.y - (lb.y - lt.y) * ((s + 1) / 5);
+        const taper = 1 - s * 0.09;
+        ctx.fillStyle = s % 2 ? F('#d94f43') : F(pal.paper);
+        ctx.beginPath();
+        ctx.moveTo(lb.x - lw * taper / 2, y0);
+        ctx.lineTo(lb.x + lw * taper / 2, y0);
+        ctx.lineTo(lb.x + lw * (taper - 0.09) / 2, y1);
+        ctx.lineTo(lb.x - lw * (taper - 0.09) / 2, y1);
+        ctx.closePath(); ctx.fill();
+      }
+      ctx.beginPath();
+      ctx.moveTo(lt.x - lw * 0.42, lt.y);
+      ctx.lineTo(lt.x, lt.y - lw * 0.75);
+      ctx.lineTo(lt.x + lw * 0.42, lt.y);
+      ctx.closePath(); ctx.fillStyle = F('#3a2b4f'); ctx.fill();
+      ctx.beginPath(); ctx.arc(lt.x, lt.y - lw * 0.16, Math.max(2.4, lw * 0.3), 0, Math.PI * 2);
+      ctx.fillStyle = pal.dusk > 0.2 ? '#ffd98a' : '#fff3d6'; ctx.fill();
+      if (pal.dusk > 0.2) {
+        const beamA = performance.now() / 2400 + isl.seed % 6;
+        ctx.beginPath();
+        ctx.moveTo(lt.x, lt.y - lw * 0.16);
+        ctx.lineTo(lt.x + Math.cos(beamA) * lw * 15, lt.y - lw * 0.16 + Math.sin(beamA) * lw * 2.4 - lw * 1.6);
+        ctx.lineTo(lt.x + Math.cos(beamA) * lw * 15, lt.y - lw * 0.16 + Math.sin(beamA) * lw * 2.4 + lw * 1.6);
+        ctx.closePath();
+        ctx.fillStyle = 'rgba(255,217,138,0.20)'; ctx.fill();
+      }
+    }
+    house(isl.x - isl.radius * 0.3, isl.height * 0.62, isl.z + isl.radius * 0.18, 26, '#d94f43');
+    scatter(5, 0.3, 0.75, 0.36, 0.7, (x, y, z) => tree(x, y, z, 24 + rng() * 22));
+    scatter(4, 0.5, 0.88, 0.24, 0.42, (x, y, z) => lantern(x, y, z));
   }
 }
 
@@ -362,23 +520,109 @@ export function drawLetter(ctx, w, h, cam, letter, time) {
   ctx.restore();
 }
 
-// Flat folded cloud cluster.
+// Layered paper cloud: three folded sheets stacked with shaded
+// undersides, so it has volume instead of reading as a flat blob.
 export function drawCloud(ctx, w, h, pal, cam, cloud) {
   const p = project(cam, w, h, cloud.x, cloud.y, cloud.z);
   if (!p || p.depth > 4600 || p.depth < 260) return;
   const rng = makeRng(cloud.seed);
   const fog = Math.min(0.75, p.depth / 4600);
-  ctx.globalAlpha = 0.88;
-  ctx.fillStyle = shade(mixFog(pal.paper, pal.skyMid, fog), 0.99);
-  for (let i = 0; i < 5; i++) {
-    const ox = (rng() - 0.5) * cloud.scale * 1.5;
-    const oy = (rng() - 0.5) * cloud.scale * 0.22;
-    const r = cloud.scale * (0.32 + rng() * 0.3) * p.scale;
-    ctx.beginPath();
-    ctx.ellipse(p.x + ox * p.scale, p.y + oy * p.scale, r, r * 0.36, 0, 0, Math.PI * 2);
-    ctx.fill();
+  const puffs = [];
+  for (let i = 0; i < 6; i++) {
+    puffs.push({
+      ox: (rng() - 0.5) * cloud.scale * 1.7,
+      oy: (rng() - 0.5) * cloud.scale * 0.3,
+      r: cloud.scale * (0.3 + rng() * 0.34),
+    });
+  }
+  // Bottom sheet first (mauve shadow), then mid, then lit top,
+  // each sheet nudged up so the fold lines between them show.
+  const sheets = [
+    { dy: 0.24, k: 0.6, tint: pal.skyMid },
+    { dy: 0.09, k: 0.84, tint: pal.paper },
+    { dy: -0.1, k: 1.04, tint: pal.paper },
+  ];
+  ctx.globalAlpha = 0.94;
+  for (const sheet of sheets) {
+    ctx.fillStyle = shade(mixFog(sheet.tint, pal.skyMid, fog), sheet.k);
+    for (const puff of puffs) {
+      const cx = p.x + puff.ox * p.scale;
+      const cy = p.y + (puff.oy + sheet.dy * cloud.scale) * p.scale;
+      const r = puff.r * p.scale;
+      // Faceted puff: a low polygon, not a smooth ellipse.
+      ctx.beginPath();
+      const n = 7;
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * Math.PI * 2;
+        const rr = r * (0.86 + 0.2 * Math.abs(Math.sin(i * 2.7 + cloud.seed % 5)));
+        const px = cx + Math.cos(a) * rr;
+        const py = cy + Math.sin(a) * rr * 0.5;
+        if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+      }
+      ctx.closePath(); ctx.fill();
+    }
   }
   ctx.globalAlpha = 1;
+}
+
+// An origami crane circling its island, wings folding as it flies.
+export function drawBird(ctx, w, h, pal, cam, bird, island, time) {
+  const a = bird.phase + time * bird.speed;
+  const x = island.x + Math.cos(a) * bird.orbitR;
+  const z = island.z + Math.sin(a) * bird.orbitR;
+  const y = bird.orbitY + Math.sin(time * 0.9 + bird.flap) * 16;
+  const p = project(cam, w, h, x, y, z);
+  if (!p || p.depth > 3200 || p.depth < 60) return;
+  const s = Math.max(3, 22 * p.scale);
+  const flap = Math.sin(time * 7 + bird.flap) * 0.55;
+  const dir = bird.speed > 0 ? 1 : -1;
+  ctx.save();
+  ctx.translate(p.x, p.y);
+  ctx.scale(dir, 1);
+  const body = bird.tint < 0.5 ? 'rgb(255,246,232)' : 'rgb(242,216,201)';
+  // Two folded wings and a pointed tail: a crane in three facets.
+  poly(ctx, [{ x: -s * 1.5, y: -s * flap }, { x: 0, y: 0 }, { x: -s * 0.2, y: s * 0.34 }], shade(body, 0.86));
+  poly(ctx, [{ x: s * 1.5, y: -s * flap }, { x: 0, y: 0 }, { x: s * 0.2, y: s * 0.34 }], shade(body, 1.02));
+  poly(ctx, [{ x: -s * 0.2, y: s * 0.34 }, { x: 0, y: -s * 0.42 }, { x: s * 0.2, y: s * 0.34 }], shade(body, 0.94));
+  ctx.fillStyle = '#d94f43';
+  ctx.beginPath(); ctx.arc(0, -s * 0.42, Math.max(1, s * 0.13), 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+}
+
+// A paper boat sailing its slow ring: folded hull, triangular
+// sail, a lantern at the stern that lights as dusk falls.
+export function drawBoat(ctx, w, h, pal, cam, boat, island, time) {
+  const a = boat.phase + time * boat.speed;
+  const x = island.x + Math.cos(a) * boat.orbitR;
+  const z = island.z + Math.sin(a) * boat.orbitR;
+  const bob = Math.sin(time * 1.4 + boat.phase * 3) * 2.4;
+  const p = project(cam, w, h, x, 4 + bob, z);
+  if (!p || p.depth > 3800 || p.depth < 80) return;
+  const s = Math.max(3, 30 * p.scale);
+  const dir = boat.speed > 0 ? 1 : -1;
+  ctx.save();
+  ctx.translate(p.x, p.y);
+  ctx.scale(dir, 1);
+  ctx.rotate(Math.sin(time * 1.1 + boat.phase) * 0.05);
+  // Hull: a folded paper boat silhouette.
+  poly(ctx, [
+    { x: -s, y: -s * 0.32 }, { x: s, y: -s * 0.32 },
+    { x: s * 0.62, y: s * 0.22 }, { x: -s * 0.62, y: s * 0.22 },
+  ], shade(mixFog('#b8643c', pal.skyLow, Math.min(0.7, p.depth / 3800)), 1));
+  // Mast and two sails, cream with a coral stripe.
+  ctx.strokeStyle = 'rgba(58,43,79,0.75)';
+  ctx.lineWidth = Math.max(1, s * 0.06);
+  ctx.beginPath(); ctx.moveTo(0, -s * 0.3); ctx.lineTo(0, -s * 1.85); ctx.stroke();
+  poly(ctx, [{ x: s * 0.06, y: -s * 1.8 }, { x: s * 0.06, y: -s * 0.42 }, { x: s * 0.92, y: -s * 0.42 }],
+    shade(mixFog(pal.paper, pal.skyLow, Math.min(0.7, p.depth / 3800)), 1.02));
+  poly(ctx, [{ x: -s * 0.06, y: -s * 1.55 }, { x: -s * 0.06, y: -s * 0.42 }, { x: -s * 0.72, y: -s * 0.42 }],
+    shade(mixFog(boat.sail < 0.5 ? '#f2b879' : '#a8c8d8', pal.skyLow, Math.min(0.7, p.depth / 3800)), 1));
+  ctx.fillStyle = '#d94f43';
+  ctx.fillRect(s * 0.06, -s * 0.72, s * 0.5, s * 0.14);
+  // Stern lantern.
+  ctx.beginPath(); ctx.arc(-s * 0.92, -s * 0.52, Math.max(1.4, s * 0.13), 0, Math.PI * 2);
+  ctx.fillStyle = pal.dusk > 0.2 ? '#ffd98a' : '#fff0c8'; ctx.fill();
+  ctx.restore();
 }
 
 // The hero: a big paper plane, seen from behind-above, refolding
