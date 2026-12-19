@@ -539,15 +539,19 @@ export function drawCloud(ctx, w, h, pal, cam, cloud) {
     });
   }
   // Four sheets, bottom shadow to lit crown, each more transparent
-  // than the last; overlapping alpha builds the soft volume.
+  // than the last; overlapping alpha builds the soft volume. The
+  // tints follow the hour: cream at sunset, then violet undersides
+  // with a coral rim as night falls, so a night cloud reads as a
+  // layered dusk bank — never a grey oval.
+  const dusk = pal.dusk;
   const sheets = [
-    { dy: 0.30, k: 0.62, tint: pal.skyMid, alpha: 0.24 },
-    { dy: 0.16, k: 0.8, tint: pal.paper, alpha: 0.28 },
-    { dy: 0.0, k: 0.95, tint: pal.paper, alpha: 0.32 },
-    { dy: -0.18, k: 1.06, tint: pal.paper, alpha: 0.36 },
+    { dy: 0.30, k: 0.62, tint: mixFog(pal.skyMid, pal.skyTop, dusk * 0.75), alpha: 0.26 },
+    { dy: 0.16, k: 0.8, tint: mixFog(pal.paper, pal.skyMid, dusk * 0.72), alpha: 0.28 },
+    { dy: 0.0, k: 0.95, tint: mixFog(pal.paper, pal.skyLow, dusk * 0.8), alpha: 0.32 },
+    { dy: -0.18, k: 1.06, tint: mixFog(pal.paper, pal.skyLow, dusk * 0.55), alpha: 0.38 },
   ];
   for (const sheet of sheets) {
-    const fill = shade(mixFog(sheet.tint, pal.skyMid, fog), sheet.k);
+    const fill = shade(mixFog(sheet.tint, pal.skyMid, fog), sheet.k * (1 - dusk * 0.22));
     for (const puff of puffs) {
       const cx = p.x + puff.ox * p.scale;
       const cy = p.y + (puff.oy + sheet.dy * cloud.scale) * p.scale;
@@ -567,32 +571,54 @@ export function drawCloud(ctx, w, h, pal, cam, cloud) {
   ctx.globalAlpha = 1;
 }
 
-// A sky lantern: a small glowing paper globe with a coral rim,
-// flickering as it drifts. 432 of them rise over the archipelago.
+// A sky lantern: a glowing paper globe with a coral rim, ribbed
+// like folded card, flickering as it drifts. 432 of them rise over
+// the archipelago. The globe keeps a readable minimum size, so a
+// far lantern still reads as a lantern, not a point of light; one
+// on the current leg's lantern chain wears a brighter coral ring.
 export function drawLantern(ctx, w, h, pal, cam, lantern, time) {
   if (lantern.taken) return;
   const bob = Math.sin(time * 0.9 + lantern.phase) * 9;
   const sway = Math.cos(time * 0.6 + lantern.phase * 1.7) * 7;
   const p = project(cam, w, h, lantern.x + sway, lantern.y + bob, lantern.z);
-  if (!p || p.depth > 3400 || p.depth < 130) return;
-  const s = Math.min(24, Math.max(2.2, 13 * p.scale));
-  const flicker = 0.85 + 0.15 * Math.sin(time * 7 + lantern.phase * 5);
+  if (!p || p.depth > 3400 || p.depth < 90) return;
+  const s = Math.min(24, Math.max(3.6, 15 * p.scale));
+  const nearFade = Math.min(1, Math.max(0.25, (p.depth - 90) / 160));
+  const flicker = (0.85 + 0.15 * Math.sin(time * 7 + lantern.phase * 5)) * nearFade;
   const warm = lantern.tint < 0.6 ? '255,201,102' : (lantern.tint < 0.85 ? '255,160,110' : '255,220,150');
   // Halo first, then the paper globe, then the bright core.
-  ctx.beginPath(); ctx.arc(p.x, p.y, s * 2.5, 0, Math.PI * 2);
-  ctx.fillStyle = `rgba(${warm},${0.16 * flicker})`; ctx.fill();
+  ctx.beginPath(); ctx.arc(p.x, p.y, s * 2.3, 0, Math.PI * 2);
+  ctx.fillStyle = `rgba(${warm},${0.15 * flicker})`; ctx.fill();
   ctx.beginPath(); ctx.ellipse(p.x, p.y, s * 0.82, s, 0, 0, Math.PI * 2);
-  ctx.fillStyle = `rgba(${warm},${0.92 * flicker})`; ctx.fill();
+  ctx.fillStyle = `rgba(${warm},${0.94 * flicker})`; ctx.fill();
+  // Folded ribs: two curved creases give the globe its paper shape
+  // even when it is only a few pixels across.
+  ctx.strokeStyle = `rgba(217,79,67,${0.55 * flicker})`;
+  ctx.lineWidth = Math.max(0.8, s * 0.1);
+  for (const side of [-1, 1]) {
+    ctx.beginPath();
+    ctx.ellipse(p.x, p.y, s * 0.82 * (side < 0 ? 0.45 : 0.78), s * 0.96, 0, -Math.PI / 2, Math.PI / 2, side < 0);
+    ctx.stroke();
+  }
   ctx.beginPath(); ctx.ellipse(p.x, p.y + s * 0.12, s * 0.42, s * 0.55, 0, 0, Math.PI * 2);
   ctx.fillStyle = `rgba(255,246,214,${0.95 * flicker})`; ctx.fill();
   // Coral rim and a tiny tail ribbon.
-  ctx.strokeStyle = 'rgba(217,79,67,0.75)';
+  ctx.strokeStyle = `rgba(217,79,67,${0.8 * flicker})`;
   ctx.lineWidth = Math.max(1, s * 0.14);
   ctx.beginPath(); ctx.ellipse(p.x, p.y - s * 0.92, s * 0.4, s * 0.16, 0, 0, Math.PI * 2); ctx.stroke();
   ctx.beginPath();
   ctx.moveTo(p.x, p.y + s);
   ctx.quadraticCurveTo(p.x + s * 0.3, p.y + s * 1.5, p.x - s * 0.1, p.y + s * 1.9);
   ctx.stroke();
+  if (lantern.chainGuide) {
+    // On the route's lantern chain: a pulsing coral ring marks the
+    // next link to thread before the chain timer runs out.
+    const pulse = 1 + 0.16 * Math.sin(time * 5 + lantern.phase);
+    ctx.beginPath(); ctx.arc(p.x, p.y, s * 1.75 * pulse, 0, Math.PI * 2);
+    ctx.strokeStyle = `rgba(255,120,90,${0.75 * flicker})`;
+    ctx.lineWidth = Math.max(1.4, s * 0.16);
+    ctx.stroke();
+  }
 }
 
 // An origami crane circling its island, wings folding as it flies.

@@ -77,6 +77,9 @@ const G = {
   routeGates: 0,
   lettersThisRoute: 0,
   lanternsThisRoute: 0,
+  lanternChain: 0,
+  lanternChainUntil: 0,
+  bestChain: 0,
   message: '',
   messageUntil: 0,
   loseReason: '',
@@ -124,11 +127,33 @@ function startRoute(index, mode = 'campaign') {
   G.routeGates = 0;
   G.lettersThisRoute = 0;
   G.lanternsThisRoute = 0;
+  G.lanternChain = 0;
+  G.lanternChainUntil = 0;
+  G.bestChain = 0;
   for (const lantern of archipelago.lanterns) lantern.taken = false;
   G.newPostmarks = [];
   G.lastY = G.plane.y;
+  markChainGuides();
   G.screen = 'fly';
   say(mode === 'free' ? 'Free flight — gather loose letters, thread gates, land when you like.' : `Route ${index + 1} — ${r.name}. Deliver to ${first.name} Island.`, 4);
+}
+
+// The lantern chain: lanterns drifting near the current leg's line
+// wear a coral ring. Threading them one after another, before the
+// chain timer fades, builds the chain — each link worth more light
+// and score, every fifth link a burst of evening back on the clock.
+function markChainGuides() {
+  const r = route();
+  const a = archipelago.islands[r.chain[Math.max(0, G.leg - 1)]];
+  const b = archipelago.islands[r.chain[Math.min(G.leg, r.chain.length - 1)]];
+  const vx = b.x - a.x, vz = b.z - a.z;
+  const len2 = vx * vx + vz * vz || 1;
+  for (const lantern of archipelago.lanterns) {
+    if (G.phase !== 'deliver' || lantern.taken) { lantern.chainGuide = false; continue; }
+    const t = Math.max(0, Math.min(1, ((lantern.x - a.x) * vx + (lantern.z - a.z) * vz) / len2));
+    const d = Math.hypot(lantern.x - (a.x + vx * t), lantern.z - (a.z + vz * t));
+    lantern.chainGuide = d < 320;
+  }
 }
 
 function targetIsland() {
@@ -241,17 +266,32 @@ function updateFlight(dt) {
     }
   }
 
-  // Sky lanterns: fly through one to relight the post.
+  // Sky lanterns: fly through one to relight the post. Lanterns
+  // lit in quick succession chain: each link scores more, every
+  // fifth link returns a burst of light to the clock. The coral-
+  // ringed lanterns along the leg are the chain laid out for you.
+  if (G.lanternChain > 0 && G.time > G.lanternChainUntil) G.lanternChain = 0;
   for (const lantern of archipelago.lanterns) {
     if (lantern.taken) continue;
     const d = Math.hypot(plane.x - lantern.x, plane.y - lantern.y, plane.z - lantern.z);
     if (d < 55) {
+      const guided = lantern.chainGuide;
       lantern.taken = true;
+      lantern.chainGuide = false;
       G.lanternsThisRoute += 1;
-      G.routeScore += 25;
+      G.lanternChain = G.time <= G.lanternChainUntil ? G.lanternChain + 1 : 1;
+      G.lanternChainUntil = G.time + 7;
+      G.bestChain = Math.max(G.bestChain, G.lanternChain);
+      const points = (guided ? 50 : 25) + 10 * Math.min(7, G.lanternChain - 1);
+      G.routeScore += points;
       if (Number.isFinite(G.clock)) G.clock += 1;
-      if (G.lanternsThisRoute === 1 || G.lanternsThisRoute % 10 === 0) {
-        say(`Sky lantern lit (${G.lanternsThisRoute} this route) — +1s of light`, 2.2);
+      if (G.lanternChain % 5 === 0) {
+        if (Number.isFinite(G.clock)) G.clock += 4;
+        say(`Lantern chain ×${G.lanternChain}! +4s of evening back`, 2.6);
+      } else if (G.lanternChain >= 3) {
+        say(`Lantern chain ×${G.lanternChain} — keep threading! +${points}`, 2);
+      } else if (G.lanternsThisRoute === 1) {
+        say('Sky lantern lit — chain them for more light', 2.2);
       }
       sfx.letter();
     }
@@ -271,9 +311,11 @@ function updateFlight(dt) {
       sfx.deliver();
       if (G.leg >= r.chain.length - 1) {
         G.phase = 'land';
+        markChainGuides();
         say(`Last parcel delivered to ${target.name}. Land on the paper strip — slow and low.`, 4.5);
       } else {
         G.leg += 1;
+        markChainGuides();
         say(`Delivered to ${target.name}! Next: ${targetIsland().name} Island.`, 3.4);
       }
       persist();
@@ -472,7 +514,7 @@ function drawFlyHud(pal) {
   drawFoldDiagram(ctx, W, H, G.plane);
 
   // Route card, top-left.
-  panel(ctx, 22, 14, 300, 104);
+  panel(ctx, 22, 14, 300, 132);
   text(ctx, G.mode === 'free' ? 'FREE FLIGHT' : `${G.mode === 'daily' ? 'DAILY POST · ' : ''}ROUTE ${r.index + 1} · ${r.name.toUpperCase()}`, 40, 36, 14, GOLD);
   const objective = G.mode === 'free' ? 'Gather loose letters'
     : G.phase === 'land' ? `Land on ${target.name} Island`
@@ -481,6 +523,16 @@ function drawFlyHud(pal) {
   const clockDanger = G.clock < 20;
   text(ctx, Number.isFinite(G.clock) ? `Light left ${Math.max(0, Math.ceil(G.clock))}s` : `${save.lettersGathered.length}/144 letters`, 40, 90, 16, clockDanger ? '#ff9d8a' : 'rgba(255,246,232,0.9)');
   text(ctx, `Score ${G.score + G.routeScore}`, 196, 90, 16, 'rgba(255,246,232,0.9)');
+  // Lantern chain: count, best, and the fading timer bar.
+  const chainLeft = Math.max(0, G.lanternChainUntil - G.time);
+  text(ctx, G.lanternChain > 0 ? `Lantern chain ×${G.lanternChain}` : `Lanterns ${G.lanternsThisRoute} · best chain ×${G.bestChain}`,
+    40, 116, 15, G.lanternChain >= 3 ? '#ffb37a' : 'rgba(255,246,232,0.85)');
+  if (G.lanternChain > 0) {
+    ctx.beginPath(); ctx.roundRect(196, 108, 104, 7, 3.5);
+    ctx.fillStyle = 'rgba(255,246,232,0.22)'; ctx.fill();
+    ctx.beginPath(); ctx.roundRect(196, 108, 104 * Math.min(1, chainLeft / 7), 7, 3.5);
+    ctx.fillStyle = '#ffc94d'; ctx.fill();
+  }
 
   // Target marker projected on the island, with distance.
   const cam = flightCamera();
@@ -531,7 +583,7 @@ function drawRouteDone(pal, campaignWin) {
     [`Parcels delivered`, `${G.deliveries}/${r.letters}`],
     [`Wind gates threaded`, `${G.routeGates}/${r.gates.length}`],
     [`Loose letters gathered`, `${G.lettersThisRoute}  (${save.lettersGathered.length}/144 in all)`],
-    [`Sky lanterns lit`, `${G.lanternsThisRoute} of 432`],
+    [`Sky lanterns lit`, `${G.lanternsThisRoute} of 432 · best chain ×${G.bestChain}`],
     [`Refolds`, `${G.plane.refolds}`],
     [`Route score`, `${G.routeScore.toLocaleString()}`],
     [`Campaign score`, `${G.score.toLocaleString()}  ·  best ${Math.max(save.bestScore, G.score).toLocaleString()}`],
@@ -619,12 +671,13 @@ function drawHow(pal) {
     ['DELIVER', 'Fly over the beacon island, inside the light, to drop a parcel.'],
     ['WIND GATES', 'Thread the golden rings for +10 seconds and 250 points.'],
     ['LAND', 'After the last parcel, touch the paper strip slow and low.'],
+    ['LANTERN CHAIN', 'Coral-ringed lanterns line each leg. Chain them fast: every 5th link returns +4s.'],
   ];
-  let ry = y0 + 104;
+  let ry = y0 + 100;
   for (const [k, v] of rows) {
     text(ctx, k, x0 + 56, ry, 16, CORAL);
     text(ctx, v, x0 + 238, ry, 16, INK);
-    ry += 40;
+    ry += 37;
   }
   text(ctx, 'Gather the 144 loose letters drifting over the islands. Earn all 12 postmarks.', W / 2, ry + 14, 15, 'rgba(58,43,79,0.75)', 'center');
   G.buttons = [{ ...menuButton(ctx, W / 2 - 140, y0 + ph - 76, 280, 'Back', 'ESC', true), action: 'title' }];
@@ -708,7 +761,7 @@ window.addEventListener('keydown', (event) => {
     if (code === 'KeyP' || code === 'Escape') G.screen = 'pause';
   } else if (G.screen === 'pause') {
     if (code === 'KeyP' || code === 'Enter') G.screen = 'fly';
-    else if (code === 'KeyR') startRoute(G.routeIndex);
+    else if (code === 'KeyR') startRoute(G.routeIndex, G.mode);
     else if (code === 'Escape') { G.screen = 'title'; setWind(0, false); }
   } else if (G.screen === 'title') {
     if (code === 'Enter') doAction('brief');
@@ -717,14 +770,14 @@ window.addEventListener('keydown', (event) => {
     else if (code === 'KeyF') doAction('free');
     else if (code === 'KeyD') doAction('daily');
   } else if (G.screen === 'brief') {
-    if (code === 'Enter') startRoute(G.routeIndex);
+    if (code === 'Enter') startRoute(G.routeIndex, G.mode === 'daily' ? 'daily' : 'campaign');
     else if (code === 'Escape') G.screen = 'title';
   } else if (G.screen === 'routeDone' || G.screen === 'win') {
     if (code === 'Enter') doAction(G.screen === 'win' ? 'restart' : 'upgrade');
   } else if (G.screen === 'upgrade') {
     if (['Digit1', 'Digit2', 'Digit3'].includes(code)) doAction(`upgrade-${Number(code.slice(5)) - 1}`);
   } else if (G.screen === 'lose') {
-    if (code === 'Enter') startRoute(G.routeIndex);
+    if (code === 'Enter') startRoute(G.routeIndex, G.mode);
     else if (code === 'Escape') G.screen = 'title';
   } else if (G.screen === 'how' || G.screen === 'logbook') {
     if (code === 'Escape' || code === 'Enter') G.screen = 'title';
@@ -814,6 +867,7 @@ function poseFromHash() {
     G.plane.speed = 44;
     G.clock = 96;
     G.plane.foldFrom = 1; G.plane.foldTarget = 1; G.plane.foldBlend = 1; G.plane.speed = 62;
+    G.lanternsThisRoute = 11; G.lanternChain = 4; G.bestChain = 4; G.lanternChainUntil = G.time + 5.2;
     say(`Deliver to ${target.name} Island — thread the wind gate!`, 30);
     G.poseFrozen = true;
   }
@@ -822,6 +876,7 @@ function poseFromHash() {
     G.deliveries = route().letters;
     G.routeGates = route().gates.length;
     G.lettersThisRoute = Math.min(9, save.lettersGathered.length);
+    G.lanternsThisRoute = 37; G.bestChain = 9;
     G.plane.refolds = 14;
     G.routeScore = 8450;
     G.score = 61250;
