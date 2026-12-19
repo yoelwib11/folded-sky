@@ -761,12 +761,13 @@ function poseFromHash() {
     const r = route();
     const gate = r.gates[0];
     const target = archipelago.islands[r.chain[1]];
-    G.plane.x = gate.x - Math.sin(gate.heading) * 330;
-    G.plane.z = gate.z - Math.cos(gate.heading) * 330;
+    G.plane.x = gate.x - Math.sin(gate.heading) * 390;
+    G.plane.z = gate.z - Math.cos(gate.heading) * 390;
     G.plane.y = gate.y - 30;
     G.plane.heading = gate.heading;
     G.plane.speed = 44;
     G.clock = 96;
+    G.plane.foldFrom = 1; G.plane.foldTarget = 1; G.plane.foldBlend = 1; G.plane.speed = 62;
     say(`Deliver to ${target.name} Island — thread the wind gate!`, 30);
     G.poseFrozen = true;
   }
