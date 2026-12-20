@@ -55,7 +55,8 @@ export function drawCompass(ctx, w, plane) {
   ctx.beginPath(); ctx.roundRect(x0, 14, tapeW, 44, 14); ctx.clip();
   for (let d = -60; d <= 60; d += 15) {
     const heading = ((Math.round(deg / 15) * 15 + d) % 360 + 360) % 360;
-    const x = w / 2 + (d - (deg % 15)) * (tapeW / 120);
+    const rel = ((heading - deg + 540) % 360) - 180;
+    const x = w / 2 + rel * (tapeW / 120);
     const major = heading % 45 === 0;
     ctx.strokeStyle = major ? GOLD : 'rgba(255,246,232,0.6)';
     ctx.lineWidth = major ? 2.4 : 1.2;
@@ -102,14 +103,14 @@ function dial(ctx, cx, cy, r, value, max, label, unit, danger) {
 
 export function drawInstruments(ctx, w, h, plane, verticalSpeed) {
   const r = Math.min(64, h * 0.095);
-  dial(ctx, r + 26, h - r - 24, r, Math.max(0, plane.y), 800, 'ALTITUDE', 'metres', plane.y < 70);
-  dial(ctx, r * 3 + 44, h - r - 24, r, plane.speed * 3.6, 320, 'SPEED', 'km/h', plane.stalled);
+  dial(ctx, r + 24, h - r - 24, r, Math.max(0, plane.y), 800, 'ALTITUDE', 'metres', plane.y < 70);
+  dial(ctx, r * 3 + 92, h - r - 24, r, plane.speed * 3.6, 320, 'SPEED', 'km/h', plane.stalled);
   if (plane.stalled) {
     const blink = Math.floor(performance.now() / 280) % 2 === 0;
-    if (blink) text(ctx, 'STALL — DIVE OR REFOLD', r * 2 + 34, h - r * 2 - 48, 17, '#ff9d8a', 'center');
+    if (blink) text(ctx, 'STALL — DIVE OR REFOLD', r * 2 + 58, h - r * 2 - 48, 17, '#ff9d8a', 'center');
   }
   // Vertical speed ribbon beside the altimeter.
-  const vx = r * 2 + 40, vy = h - r - 24;
+  const vx = r * 2 + 58, vy = h - r - 24;
   panel(ctx, vx - 17, vy - r, 34, r * 2);
   const frac = Math.max(-1, Math.min(1, verticalSpeed / 18));
   ctx.fillStyle = frac >= 0 ? '#8adcAA' : '#ff9d8a';
@@ -126,9 +127,9 @@ export function drawFoldDiagram(ctx, w, h, plane) {
   panel(ctx, x0, y0, boxW, boxH);
   text(ctx, 'FOLD', x0 + 16, y0 + 20, 13, 'rgba(255,246,232,0.75)');
   const shapes = [
-    { span: 34, sweep: 12, dih: 4 },   // glider
-    { span: 17, sweep: 26, dih: 1 },   // dart
-    { span: 25, sweep: 9, dih: 19 },   // kite
+    { span: 35, sweep: 16, dih: 2, nose: 24 },   // glider: broad, swept back
+    { span: 16, sweep: 24, dih: 0, nose: 30 },   // dart: narrow, long nose
+    { span: 26, sweep: 4, dih: 20, nose: 22 },   // kite: wings raised in a V
   ];
   FOLDS.forEach((fold, i) => {
     const cx = x0 + 46 + i * 80;
@@ -141,18 +142,20 @@ export function drawFoldDiagram(ctx, w, h, plane) {
     }
     const s = shapes[i];
     ctx.beginPath();
-    ctx.moveTo(cx, cy - 26);
+    ctx.moveTo(cx, cy - s.nose);
     ctx.lineTo(cx - s.span, cy + s.sweep - s.dih);
-    ctx.lineTo(cx, cy + 12);
+    ctx.lineTo(cx - s.span * 0.34, cy + 8);
+    ctx.lineTo(cx, cy + 18);
+    ctx.lineTo(cx + s.span * 0.34, cy + 8);
     ctx.lineTo(cx + s.span, cy + s.sweep - s.dih);
     ctx.closePath();
     ctx.fillStyle = active ? GOLD : 'rgba(255,246,232,0.55)';
     ctx.fill();
     ctx.beginPath();
-    ctx.moveTo(cx, cy - 26); ctx.lineTo(cx, cy + 16);
+    ctx.moveTo(cx, cy - s.nose); ctx.lineTo(cx, cy + 18);
     ctx.strokeStyle = 'rgba(58,43,79,0.55)'; ctx.lineWidth = 1.4; ctx.stroke();
     text(ctx, fold.name, cx, y0 + boxH - 14, 13, active ? GOLD : 'rgba(255,246,232,0.8)', 'center');
-    keyCap(ctx, fold.key, cx + 27, y0 + 40);
+    keyCap(ctx, fold.key, cx + 26, y0 + 42);
   });
 }
 
@@ -225,7 +228,7 @@ const PORTRAITS = [
   { skin: '#d9a06a', hair: '#3a2b4f', style: 'hijab', shirt: '#c96f8e', bg: '#cfe0b8', hijab: '#e8b4c4' },   // Bu Ani
   { skin: '#b87a4e', hair: '#2e2118', style: 'cap', shirt: '#2f7d8c', bg: '#f7ead2' },                       // Bang Yudi
   { skin: '#c98a5e', hair: '#e8e2d4', style: 'bun', shirt: '#7a4a7e', glasses: true, bg: '#f2b879' },        // Nenek Painem
-  { skin: '#c98a5e', hair: '#4a3428', style: 'bun', shirt: '#d94f43', glasses: true, bg: '#f2b879' },        // Bu Lastri again
+  { skin: '#b87a4e', hair: '#d8d2c4', style: 'cap', shirt: '#3a2b4f', moustache: true, glasses: true, bg: '#e8c8a8' }, // Pak Wirya
 ];
 
 export function drawPostmasterPortrait(ctx, cx, cy, r, index) {

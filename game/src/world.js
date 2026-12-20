@@ -253,7 +253,7 @@ export const SENDERS = [
   ['Bu Ani · Far Islands Desk', 'Far islands, near hearts. The letters know the way.'],
   ['Bang Yudi · Postmark Chase', 'Chase the postmark, not the clock. Well, both.'],
   ['Nenek Painem · Storm Lanterns', 'Storm lanterns burn low, child. Keep your wings dry.'],
-  ['Bu Lastri · Postmaster', 'Last light, last letters. Bring everyone home.'],
+  ['Pak Wirya · Last Light Post', 'Last light, last letters. Bring everyone home.'],
 ];
 
 // Postmarks: the campaign's twelve feats, stamped into the logbook.

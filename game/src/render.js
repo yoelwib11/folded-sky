@@ -70,12 +70,21 @@ export function drawSky(ctx, w, h, pal, cam, time) {
     cam.x + sunDir.x * 9000, cam.y + sunAlt * 9000, cam.z + sunDir.z * 9000);
   if (sp) {
     const r = h * 0.115;
-    ctx.beginPath(); ctx.arc(sp.x, sp.y, r * 1.45, 0, Math.PI * 2);
-    ctx.fillStyle = pal.sun; ctx.globalAlpha = 0.22; ctx.fill(); ctx.globalAlpha = 1;
+    const halo = ctx.createRadialGradient(sp.x, sp.y, r * 0.4, sp.x, sp.y, r * 2.1);
+    const sunRgb = (pal.sun.startsWith('#') ? hexToRgb(pal.sun) : pal.sun).match(/\d+/g).join(',');
+    halo.addColorStop(0, `rgba(${sunRgb},0.5)`);
+    halo.addColorStop(0.55, `rgba(${sunRgb},0.18)`);
+    halo.addColorStop(1, `rgba(${sunRgb},0)`);
+    ctx.beginPath(); ctx.arc(sp.x, sp.y, r * 2.1, 0, Math.PI * 2);
+    ctx.fillStyle = halo; ctx.fill();
+    const disc = ctx.createRadialGradient(sp.x - r * 0.3, sp.y - r * 0.3, r * 0.1, sp.x, sp.y, r);
+    disc.addColorStop(0, shade(pal.sun.startsWith('#') ? hexToRgb(pal.sun) : pal.sun, 1.22));
+    disc.addColorStop(1, pal.sun);
     ctx.beginPath(); ctx.arc(sp.x, sp.y, r, 0, Math.PI * 2);
-    ctx.fillStyle = pal.sun; ctx.fill();
-    ctx.beginPath(); ctx.arc(sp.x, sp.y, r * 0.82, 0, Math.PI * 2);
-    ctx.fillStyle = shade(pal.sun.startsWith('#') ? hexToRgb(pal.sun) : pal.sun, 1.18); ctx.fill();
+    ctx.fillStyle = disc; ctx.fill();
+    // Torn-paper ring just outside the disc.
+    ctx.beginPath(); ctx.arc(sp.x, sp.y, r * 1.14, 0, Math.PI * 2);
+    ctx.strokeStyle = `rgba(${sunRgb},0.35)`; ctx.lineWidth = 2; ctx.stroke();
   }
   // Paper moon rises opposite once night falls.
   if (pal.dusk > 0.55) {
@@ -120,8 +129,8 @@ export function drawSea(ctx, w, h, pal, cam, time) {
     const fog = Math.min(0.62, q.depth / 6200);
     const base = q.fold ? pal.seaA : pal.seaB;
     // Two triangles per cell, one catching the light: the fold line.
-    poly(ctx, [q.corners[0], q.corners[1], q.corners[2]], shade(mixFog(base, pal.skyMid, fog), 1.06));
-    poly(ctx, [q.corners[0], q.corners[2], q.corners[3]], shade(mixFog(base, pal.skyMid, fog), 0.9));
+    poly(ctx, [q.corners[0], q.corners[1], q.corners[2]], shade(mixFog(base, pal.skyMid, fog), 1.03));
+    poly(ctx, [q.corners[0], q.corners[2], q.corners[3]], shade(mixFog(base, pal.skyMid, fog), 0.95));
   }
 }
 
@@ -253,11 +262,25 @@ function drawIslandDetails(ctx, w, h, pal, cam, isl, rng, dist) {
       ctx.fillStyle = 'rgba(255,201,77,0.20)'; ctx.fill();
     }
   };
+  // Ground height on the folded profile at a radius fraction, so
+  // houses and trees sit ON the slope instead of floating over it.
+  const groundAt = (f) => {
+    const pts = [[0, 1], [0.46, 1], [0.76, 0.68], [1.04, 0.34], [1.24, 0.05]];
+    for (let i = 1; i < pts.length; i++) {
+      if (f <= pts[i][0]) {
+        const [f0, y0] = pts[i - 1], [f1, y1] = pts[i];
+        return isl.height * (y0 + (y1 - y0) * ((f - f0) / (f1 - f0)));
+      }
+    }
+    return 0;
+  };
   const scatter = (count, rMin, rMax, yMin, yMax, fn) => {
     for (let i = 0; i < count; i++) {
       const a = rng() * Math.PI * 2;
-      const r = isl.radius * (rMin + rng() * (rMax - rMin));
-      fn(isl.x + Math.cos(a) * r, isl.height * (yMin + rng() * (yMax - yMin)), isl.z + Math.sin(a) * r, rng);
+      const rf = rMin + rng() * (rMax - rMin);
+      const r = isl.radius * rf;
+      // Sink a touch into the paper so bases never hover.
+      fn(isl.x + Math.cos(a) * r, groundAt(rf) - 3, isl.z + Math.sin(a) * r, rng);
     }
   };
 
@@ -408,7 +431,7 @@ function drawBeacon(ctx, w, h, cam, isl, time) {
   const top = project(cam, w, h, isl.x, isl.height + 620, isl.z);
   const base = project(cam, w, h, isl.x, isl.height, isl.z);
   if (!top || !base) return;
-  const pulse = 0.16 + 0.07 * Math.sin(time * 3.2);
+  const pulse = 0.22 + 0.08 * Math.sin(time * 3.2);
   const bw = Math.max(6, 26 * base.scale);
   const grad = ctx.createLinearGradient(0, top.y, 0, base.y);
   grad.addColorStop(0, 'rgba(255,214,120,0)');
@@ -486,7 +509,9 @@ export function drawGate(ctx, w, h, cam, gate, time, active) {
       ctx.beginPath();
       for (let i = 0; i <= 6; i++) {
         const p = project(cam, w, h,
-          bx - sinH * i * 16, gate.y - i * 9 + Math.sin(time * 6 + i + side) * 6, bz - cosH * i * 16);
+          bx - sinH * i * 15 + cosH * side * Math.sin(time * 5 + i * 0.9) * i * 2.2,
+          gate.y - i * i * 1.1 + Math.sin(time * 6 + i + side) * 5,
+          bz - cosH * i * 15 - sinH * side * Math.sin(time * 5 + i * 0.9) * i * 2.2);
         if (!p) break;
         if (i === 0) ctx.moveTo(p.x, p.y); else ctx.lineTo(p.x, p.y);
       }
@@ -528,9 +553,10 @@ export function drawLetter(ctx, w, h, cam, letter, time) {
 export function drawCloud(ctx, w, h, pal, cam, cloud) {
   const p = project(cam, w, h, cloud.x, cloud.y, cloud.z);
   if (!p || p.depth > 4600 || p.depth < 430) return;
-  const rng = makeRng(cloud.seed);
   const fog = Math.min(0.55, p.depth / 4600);
   const fade = Math.min(1, (4600 - p.depth) / 1400) * Math.min(1, (p.depth - 430) / 650);
+  if (!cloud._lobes) {
+  const rng = makeRng(cloud.seed);
   // 7-9 lobes along the bank, crowns at uneven heights, sizes
   // tapering at the ends; each carries its own facet jitter so no
   // two silhouettes repeat and none is a plain ellipse.
@@ -550,14 +576,17 @@ export function drawCloud(ctx, w, h, pal, cam, cloud) {
       seed: rng(),
     });
   }
+  cloud._lobes = lobes;
+  }
+  const lobes = cloud._lobes;
   // Three sheets, mauve underside to lit crown. Contrast is kept
   // up at distance (fog capped) so the facets still read far away;
   // tints follow the hour, violet below and coral-rimmed at night.
   const dusk = pal.dusk;
   const sheets = [
-    { dy: 0.26, k: 0.58, tint: mixFog(pal.skyMid, pal.skyTop, dusk * 0.8), alpha: 0.42 },
-    { dy: 0.10, k: 0.8, tint: mixFog(pal.paper, pal.skyMid, dusk * 0.72), alpha: 0.4 },
-    { dy: -0.06, k: 1.04, tint: mixFog(pal.paper, pal.skyLow, dusk * 0.55), alpha: 0.46 },
+    { dy: 0.26, k: 0.72, tint: mixFog(pal.skyMid, pal.skyTop, dusk * 0.8), alpha: 0.34 },
+    { dy: 0.10, k: 0.92, tint: mixFog(pal.paper, pal.skyMid, dusk * 0.72), alpha: 0.34 },
+    { dy: -0.06, k: 1.08, tint: mixFog(pal.paper, pal.skyLow, dusk * 0.45), alpha: 0.4 },
   ];
   for (const sheet of sheets) {
     const fill = shade(mixFog(sheet.tint, pal.skyMid, fog), sheet.k * (1 - dusk * 0.18));
@@ -660,7 +689,7 @@ export function drawBird(ctx, w, h, pal, cam, bird, island, time) {
   const y = bird.orbitY + Math.sin(time * 0.9 + bird.flap) * 16;
   const p = project(cam, w, h, x, y, z);
   if (!p || p.depth > 3200 || p.depth < 60) return;
-  const s = Math.max(3, 22 * p.scale);
+  const s = Math.max(2.6, 19 * p.scale);
   const flap = Math.sin(time * 7 + bird.flap) * 0.55;
   const dir = bird.speed > 0 ? 1 : -1;
   ctx.save();
@@ -668,8 +697,8 @@ export function drawBird(ctx, w, h, pal, cam, bird, island, time) {
   ctx.scale(dir, 1);
   const body = bird.tint < 0.5 ? 'rgb(255,246,232)' : 'rgb(242,216,201)';
   // Two folded wings and a pointed tail: a crane in three facets.
-  poly(ctx, [{ x: -s * 1.5, y: -s * flap }, { x: 0, y: 0 }, { x: -s * 0.2, y: s * 0.34 }], shade(body, 0.86));
-  poly(ctx, [{ x: s * 1.5, y: -s * flap }, { x: 0, y: 0 }, { x: s * 0.2, y: s * 0.34 }], shade(body, 1.02));
+  poly(ctx, [{ x: -s * 1.6, y: -s * (0.35 + flap) }, { x: -s * 0.55, y: -s * 0.12 }, { x: 0, y: s * 0.1 }, { x: -s * 0.2, y: s * 0.34 }], shade(body, 0.86));
+  poly(ctx, [{ x: s * 1.6, y: -s * (0.35 + flap) }, { x: s * 0.55, y: -s * 0.12 }, { x: 0, y: s * 0.1 }, { x: s * 0.2, y: s * 0.34 }], shade(body, 1.02));
   poly(ctx, [{ x: -s * 0.2, y: s * 0.34 }, { x: 0, y: -s * 0.42 }, { x: s * 0.2, y: s * 0.34 }], shade(body, 0.94));
   ctx.fillStyle = '#d94f43';
   ctx.beginPath(); ctx.arc(0, -s * 0.42, Math.max(1, s * 0.13), 0, Math.PI * 2); ctx.fill();
@@ -715,12 +744,12 @@ export function drawBoat(ctx, w, h, pal, cam, boat, island, time) {
 // The hero: a big paper plane, seen from behind-above, refolding
 // between Glider / Dart / Kite shapes. Vertices morph with foldBlend.
 const FOLD_SHAPES = [
-  // glider: broad swept wings
-  { wingSpan: 0.98, wingSweep: 0.55, dihedral: 0.16, nose: 1.0, keel: 0.34 },
-  // dart: narrow, long nose
-  { wingSpan: 0.42, wingSweep: 0.95, dihedral: 0.05, nose: 1.45, keel: 0.5 },
-  // kite: upright V wings
-  { wingSpan: 0.72, wingSweep: 0.4, dihedral: 0.62, nose: 0.92, keel: 0.3 },
+  // glider: broad wings swept back, gentle dihedral
+  { wingSpan: 1.02, wingSweep: 0.42, dihedral: 0.10, nose: 1.0, keel: 0.30 },
+  // dart: narrow, long nose, wings raked far back
+  { wingSpan: 0.46, wingSweep: 0.72, dihedral: 0.02, nose: 1.5, keel: 0.46 },
+  // kite: wings raised in an upright V, short nose
+  { wingSpan: 0.78, wingSweep: 0.18, dihedral: 0.52, nose: 0.9, keel: 0.26 },
 ];
 
 export function drawPaperPlane(ctx, w, h, pal, plane, time, scaleMul = 1) {
@@ -731,22 +760,26 @@ export function drawPaperPlane(ctx, w, h, pal, plane, time, scaleMul = 1) {
   for (const k of Object.keys(to)) shape[k] = from[k] + (to[k] - from[k]) * t;
 
   const cx = w / 2;
-  const cy = h * 0.74 + Math.sin(plane.flutter * 0.9) * 5;
-  const S = Math.min(w, h) * 0.215 * scaleMul;
+  const cy = h * 0.72 + Math.sin(plane.flutter * 0.9) * 5;
+  const S = Math.min(w, h) * 0.23 * scaleMul;
   const roll = plane.roll;
-  const pitchTilt = -plane.pitch * 0.4;
-  const flutter = Math.sin(plane.flutter * 2.2) * 0.03 * (1 + plane.speed / 60);
+  const pitchTilt = -plane.pitch * 0.35;
+  const flutter = Math.sin(plane.flutter * 2.2) * 0.025 * (1 + plane.speed / 60);
 
-  // Chase view from behind and above: the nose points away into the
-  // screen (small, centred), wings trail wide toward the viewer,
-  // the keel fold hangs below the spine.
-  const nose = [0, -0.36 * shape.nose + pitchTilt, 0];
-  const spine = [0, 0.15, 0.10];
-  const keel = [0, 0.50 + shape.keel * 0.24, 0.16];
-  const wingL = [-shape.wingSpan, 0.10 + shape.wingSweep * 0.14 - shape.dihedral * 1.6 + flutter, 0.05];
-  const wingR = [shape.wingSpan, 0.10 + shape.wingSweep * 0.14 - shape.dihedral * 1.6 - flutter, 0.05];
-  const foldL = [-shape.wingSpan * 0.36, -0.03 - shape.dihedral * 0.35, -0.06];
-  const foldR = [shape.wingSpan * 0.36, -0.03 - shape.dihedral * 0.35, -0.06];
+  // Chase view from behind and above. The nose is a long point
+  // reaching away into the screen (up), the wings sweep BACK
+  // toward the viewer (down and out), and the keel fold hangs
+  // below the spine — a paper plane, never a symmetric diamond.
+  const nose = [0, -0.66 * shape.nose + pitchTilt, 0];
+  const spine = [0, 0.10, 0.10];
+  const keel = [0, 0.34 + shape.keel * 0.3, 0.16];
+  const wingY = 0.16 + shape.wingSweep * 0.34 - shape.dihedral * 0.85;
+  const wingL = [-shape.wingSpan, wingY + flutter, 0.05];
+  const wingR = [shape.wingSpan, wingY - flutter, 0.05];
+  const foldL = [-shape.wingSpan * 0.38, 0.02 - shape.dihedral * 0.3, -0.06];
+  const foldR = [shape.wingSpan * 0.38, 0.02 - shape.dihedral * 0.3, -0.06];
+  const tailL = [-shape.wingSpan * 0.30, 0.30 + shape.wingSweep * 0.1, 0.08];
+  const tailR = [shape.wingSpan * 0.30, 0.30 + shape.wingSweep * 0.1, 0.08];
 
   const place = ([x, y]) => {
     const rx = x * Math.cos(roll) - y * Math.sin(roll);
@@ -754,16 +787,31 @@ export function drawPaperPlane(ctx, w, h, pal, plane, time, scaleMul = 1) {
     return { x: cx + rx * S, y: cy + ry * S * 0.82 };
   };
   const P = { nose: place(nose), spine: place(spine), keel: place(keel),
-    wingL: place(wingL), wingR: place(wingR), foldL: place(foldL), foldR: place(foldR) };
+    wingL: place(wingL), wingR: place(wingR), foldL: place(foldL), foldR: place(foldR),
+    tailL: place(tailL), tailR: place(tailR) };
 
-  // Soft shadow ellipse far below is skipped; speed lines sell motion.
-  // Wings first, then keel, then the lit spine fold.
-  poly(ctx, [P.nose, P.wingL, P.spine], shade(pal.paper, 0.9));
-  poly(ctx, [P.nose, P.spine, P.wingR], shade(pal.paper, 1.04));
+  // Soft contact shadow under the sheet, offset by bank.
+  ctx.beginPath();
+  ctx.ellipse(cx + roll * S * 0.3, cy + S * 0.52, S * shape.wingSpan * 0.72, S * 0.1, 0, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(38,28,58,0.18)';
+  ctx.fill();
+
+  // Underside first (darker), then the lit top wings, then keel.
+  poly(ctx, [P.spine, P.wingL, P.tailL], shade(pal.paper, 0.7));
+  poly(ctx, [P.spine, P.tailR, P.wingR], shade(pal.paper, 0.78));
+  poly(ctx, [P.nose, P.wingL, P.foldL], shade(pal.paper, 0.88));
+  poly(ctx, [P.nose, P.foldR, P.wingR], shade(pal.paper, 1.05));
   poly(ctx, [P.nose, P.foldL, P.spine], shade(pal.paper, 0.8));
-  poly(ctx, [P.nose, P.spine, P.foldR], shade(pal.paper, 0.94));
-  poly(ctx, [P.spine, P.wingL, P.keel], shade(pal.paper, 0.72));
-  poly(ctx, [P.spine, P.keel, P.wingR], shade(pal.paper, 0.82));
+  poly(ctx, [P.nose, P.spine, P.foldR], shade(pal.paper, 0.96));
+  poly(ctx, [P.spine, P.tailL, P.keel], shade(pal.paper, 0.66));
+  poly(ctx, [P.spine, P.keel, P.tailR], shade(pal.paper, 0.74));
+  // Coral wingtip stripes: the post livery, readable at a glance.
+  const tipL = place([-shape.wingSpan * 0.86, wingY - 0.045, 0]);
+  const tipL2 = place([-shape.wingSpan * 0.99, wingY + 0.01, 0]);
+  const tipR = place([shape.wingSpan * 0.86, wingY - 0.045, 0]);
+  const tipR2 = place([shape.wingSpan * 0.99, wingY + 0.01, 0]);
+  poly(ctx, [tipL, tipL2, P.wingL], '#d94f43');
+  poly(ctx, [tipR, P.wingR, tipR2], '#d94f43');
 
   // Crease lines.
   ctx.strokeStyle = 'rgba(58,43,79,0.4)';
@@ -772,13 +820,13 @@ export function drawPaperPlane(ctx, w, h, pal, plane, time, scaleMul = 1) {
     ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
   }
   // Red post stripe + stamp near the tail: this plane carries mail.
-  const stripeA = place([-0.08, 0.14, 0]);
-  const stripeB = place([0.08, 0.14, 0]);
-  const stripeC = place([0.045, 0.27, 0]);
-  const stripeD = place([-0.045, 0.27, 0]);
+  const stripeA = place([-0.07, 0.10, 0]);
+  const stripeB = place([0.07, 0.10, 0]);
+  const stripeC = place([0.04, 0.22, 0]);
+  const stripeD = place([-0.04, 0.22, 0]);
   poly(ctx, [stripeA, stripeB, stripeC, stripeD], '#d94f43');
   // Parcel bundle strapped under the spine.
-  const parcel = place([0, 0.30, 0]);
+  const parcel = place([0, 0.26, 0]);
   ctx.save();
   ctx.translate(parcel.x, parcel.y);
   ctx.rotate(roll);

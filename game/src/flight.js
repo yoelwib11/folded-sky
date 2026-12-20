@@ -52,7 +52,13 @@ export function refold(plane, index) {
 // One physics step. input: {turn:-1..1, pitch:-1..1, brake:boolean}
 // wind: {speed, heading}. mods: campaign modifiers from world.js.
 export function stepFlight(plane, input, wind, mods, dt) {
-  const fold = FOLDS[plane.foldTarget];
+  // The flight model morphs with the paper: while the wings are
+  // refolding, lift/speed/turn blend from the old fold to the new.
+  const from = FOLDS[plane.foldFrom], to = FOLDS[plane.foldTarget];
+  const blend = plane.foldBlend;
+  const fold = {};
+  for (const k of ['cruise','top','lift','sink','turn','climb','windGrip','stall'])
+    fold[k] = from[k] + (to[k] - from[k]) * blend;
   // Morph takes a beat; the paper visibly refolds.
   if (plane.foldBlend < 1) {
     plane.foldBlend = Math.min(1, plane.foldBlend + dt * 2.4 * mods.refoldSpeed);

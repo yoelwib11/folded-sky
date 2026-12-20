@@ -38,7 +38,15 @@ function freshSave() {
 let save = freshSave();
 try {
   const raw = localStorage.getItem(SAVE_KEY);
-  if (raw) save = { ...freshSave(), ...JSON.parse(raw) };
+  if (raw) {
+    const parsed = JSON.parse(raw);
+    save = { ...freshSave(), ...parsed };
+    for (const k of ['lettersGathered', 'postmarks', 'upgrades'])
+      if (!Array.isArray(save[k])) save[k] = [];
+    for (const k of ['routeUnlocked', 'bestScore', 'totalDeliveries', 'totalGates'])
+      if (!Number.isFinite(save[k])) save[k] = 0;
+    save.routeUnlocked = Math.max(0, Math.min(11, save.routeUnlocked));
+  }
 } catch { /* private mode: play without saving */ }
 function persist() {
   try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch { /* ignore */ }
@@ -112,6 +120,7 @@ function awardPostmark(id) {
 
 function startRoute(index, mode = 'campaign') {
   G.mode = mode;
+  G.buttons = []; // no stale menu buttons live under the flight HUD
   G.routeIndex = index;
   const r = route();
   for (const gate of r.gates) gate.passed = false;
@@ -135,7 +144,7 @@ function startRoute(index, mode = 'campaign') {
   G.lastY = G.plane.y;
   markChainGuides();
   G.screen = 'fly';
-  say(mode === 'free' ? 'Free flight — gather loose letters, thread gates, land when you like.' : `Route ${index + 1} — ${r.name}. Deliver to ${first.name} Island.`, 4);
+  say(mode === 'free' ? 'Free flight — gather letters, thread gates, land slow on any island.' : `Route ${index + 1} — ${r.name}. Deliver to ${first.name} Island.`, 4);
 }
 
 // The lantern chain: lanterns drifting near the current leg's line
@@ -163,18 +172,20 @@ function targetIsland() {
 
 function finishRoute() {
   const r = route();
-  const timeBonus = Math.round(G.clock) * 15;
-  G.routeScore += timeBonus;
-  G.score += G.routeScore;
-  if (G.score > save.bestScore) save.bestScore = G.score;
-  save.routeUnlocked = Math.max(save.routeUnlocked, Math.min(11, G.routeIndex + 1));
+  const campaign = G.mode === 'campaign';
+  if (Number.isFinite(G.clock)) G.routeScore += Math.round(G.clock) * 15;
+  if (campaign) {
+    G.score += G.routeScore;
+    if (G.score > save.bestScore) save.bestScore = G.score;
+    save.routeUnlocked = Math.max(save.routeUnlocked, Math.min(11, G.routeIndex + 1));
+    if (G.routeIndex === 5) awardPostmark('half-campaign');
+    if (G.routeIndex === 11) { awardPostmark('night-post'); awardPostmark('full-campaign'); }
+  }
   if (G.plane.refolds === 0) awardPostmark('no-refold');
   if (G.routeGates === r.gates.length) awardPostmark('perfect-route');
-  if (G.routeIndex === 5) awardPostmark('half-campaign');
-  if (G.routeIndex === 11) { awardPostmark('night-post'); awardPostmark('full-campaign'); }
   persist();
-  sfx.stamp();
-  G.screen = G.routeIndex === 11 ? 'win' : 'routeDone';
+  if (campaign && G.routeIndex === 11) { sfx.win(); G.screen = 'win'; }
+  else { sfx.stamp(); G.screen = 'routeDone'; }
 }
 
 function lose(reason) {
@@ -209,8 +220,17 @@ function updateFlight(dt) {
 
   // Keep the paper world bounded: a gentle headwind at the edge.
   const bound = WORLD_SIZE / 2 + 700;
-  plane.x = Math.max(-bound, Math.min(bound, plane.x));
-  plane.z = Math.max(-bound, Math.min(bound, plane.z));
+  if (Math.abs(plane.x) > bound || Math.abs(plane.z) > bound) {
+    // A soft headwind turns the sheet back toward the archipelago.
+    const home = Math.atan2(-plane.x, -plane.z);
+    plane.heading += angleDelta(plane.heading, home) * Math.min(1, dt * 0.8);
+    if (G.time > (G.boundWarnedUntil || 0)) {
+      say('The evening wind turns you back to the islands.', 2.6);
+      G.boundWarnedUntil = G.time + 12;
+    }
+  }
+  plane.x = Math.max(-bound - 300, Math.min(bound + 300, plane.x));
+  plane.z = Math.max(-bound - 300, Math.min(bound + 300, plane.z));
   plane.y = Math.min(950, plane.y);
 
   if (Number.isFinite(G.clock) && G.clock <= 0) { lose('The light went, and the post with it.'); return; }
@@ -219,8 +239,13 @@ function updateFlight(dt) {
   // Island collision: slopes are solid below their folded height.
   for (const isl of archipelago.islands) {
     const d = Math.hypot(plane.x - isl.x, plane.z - isl.z);
-    if (d < isl.radius * 0.92) {
-      const groundY = isl.height * (1 - (d / isl.radius) * 0.55);
+    if (d < isl.radius * 1.05) {
+      // Ground height follows the folded profile the player sees:
+      // summit plateau, then shelves down to the shore.
+      const f = d / isl.radius;
+      const prof = f < 0.46 ? 1 : f < 0.76 ? 1 - (f - 0.46) / 0.3 * 0.32
+        : 0.68 - (f - 0.76) / 0.28 * 0.34;
+      const groundY = isl.height * prof;
       const isLandingStrip = G.phase === 'land' && isl.id === targetIsland().id && d < isl.radius * 0.5;
       if (plane.y < groundY && !isLandingStrip) {
         lose(`You crumpled against ${isl.name} Island.`);
@@ -230,8 +255,12 @@ function updateFlight(dt) {
   }
 
   const r = route();
-  // Wind gates: cross the ring plane inside its radius.
-  const gate = r.gates[G.leg - 1];
+  // Wind gates: cross the ring plane inside its radius. In free
+  // flight every gate on the route is live, not just the next leg.
+  const gate = G.mode === 'free'
+    ? r.gates.find((g) => !g.passed &&
+        Math.hypot(plane.x - g.x, plane.y - g.y, plane.z - g.z) < g.radius)
+    : r.gates[G.leg - 1];
   if (gate && !gate.passed) {
     const d = Math.hypot(plane.x - gate.x, plane.y - gate.y, plane.z - gate.z);
     if (d < gate.radius) {
@@ -257,7 +286,8 @@ function updateFlight(dt) {
       save.lettersGathered.push(letter.id);
       G.lettersThisRoute += 1;
       G.routeScore += 100 * mods.letterValue;
-      say(`Loose letter gathered (${save.lettersGathered.length}/144)`, 2.2);
+      if (G.lettersThisRoute === 1 || save.lettersGathered.length % 10 === 0)
+        say(`Loose letter gathered (${save.lettersGathered.length}/144)`, 2.2);
       sfx.letter();
       if (save.lettersGathered.length >= 25) awardPostmark('letters-25');
       if (save.lettersGathered.length >= 75) awardPostmark('letters-75');
@@ -297,7 +327,19 @@ function updateFlight(dt) {
     }
   }
 
-  if (G.mode === 'free') return;
+  if (G.mode === 'free') {
+    // Land slow and low over any island summit to end free flight.
+    for (const isl of archipelago.islands) {
+      const d = Math.hypot(plane.x - isl.x, plane.z - isl.z);
+      if (d < isl.radius * 0.5 && plane.y <= isl.height + 40 && plane.speed <= 48) {
+        G.routeScore += 500;
+        say(`A soft paper landing on ${isl.name} Island.`, 3);
+        finishRoute();
+        return;
+      }
+    }
+    return;
+  }
   const target = targetIsland();
   const distTarget = Math.hypot(plane.x - target.x, plane.z - target.z);
   if (G.phase === 'deliver') {
@@ -322,7 +364,7 @@ function updateFlight(dt) {
     }
   } else if (G.phase === 'land') {
     const stripY = target.height + 6;
-    if (distTarget < target.radius * 0.7 && plane.y <= stripY + 42) {
+    if (distTarget < target.radius * 0.7 && plane.y <= stripY + 34) {
       if (plane.speed <= 48) {
         if (plane.foldTarget === 2) awardPostmark('kite-landing');
         G.routeScore += 500;
@@ -361,7 +403,8 @@ function drawScene(cam, pal, showPlane) {
   drawSea(ctx, W, H, pal, cam, G.time);
   const sorted = [...archipelago.islands]
     .sort((a, b) => Math.hypot(b.x - cam.x, b.z - cam.z) - Math.hypot(a.x - cam.x, a.z - cam.z));
-  const target = (G.screen === 'fly' || G.screen === 'pause') ? targetIsland() : null;
+  const target = (G.screen === 'fly' || G.screen === 'pause')
+    ? (G.mode === 'free' ? homeIsland : targetIsland()) : null;
   for (const isl of sorted) {
     drawIsland(ctx, W, H, pal, cam, isl, {
       beacon: target && isl.id === target.id,
@@ -370,13 +413,17 @@ function drawScene(cam, pal, showPlane) {
     });
   }
   for (const boat of archipelago.boats) drawBoat(ctx, W, H, pal, cam, boat, archipelago.islands[boat.island], G.time);
-  for (const lantern of archipelago.lanterns) drawLantern(ctx, W, H, pal, cam, lantern, G.time);
-  for (const cloud of archipelago.clouds) drawCloud(ctx, W, H, pal, cam, cloud);
+  // Painter's order for the floating layer: far lanterns and clouds
+  // first, so a distant bank never paints over a near island glow.
+  const byDepth = (a, b) =>
+    Math.hypot(b.x - cam.x, b.z - cam.z) - Math.hypot(a.x - cam.x, a.z - cam.z);
+  for (const lantern of [...archipelago.lanterns].sort(byDepth)) drawLantern(ctx, W, H, pal, cam, lantern, G.time);
+  for (const cloud of [...archipelago.clouds].sort(byDepth)) drawCloud(ctx, W, H, pal, cam, cloud);
   for (const bird of archipelago.birds) drawBird(ctx, W, H, pal, cam, bird, archipelago.islands[bird.island], G.time);
   // Gates and letters draw over clouds: the objective stays readable.
   if (G.screen === 'fly' || G.screen === 'pause') {
     const r = route();
-    r.gates.forEach((gate, i) => drawGate(ctx, W, H, cam, gate, G.time, i === G.leg - 1 && G.phase === 'deliver'));
+    r.gates.forEach((gate, i) => drawGate(ctx, W, H, cam, gate, G.time, G.mode === 'free' || (i === G.leg - 1 && G.phase === 'deliver')));
     for (const letter of archipelago.letters) drawLetter(ctx, W, H, cam, letter, G.time);
   }
   if (showPlane) drawPaperPlane(ctx, W, H, pal, G.plane, G.time);
@@ -386,11 +433,25 @@ function drawScene(cam, pal, showPlane) {
 function drawTitle(pal) {
   drawScene(titleCamera(), pal, false);
   // A hero plane sweeping across the sun, folded as a Glider.
-  const hero = { ...G.plane, foldFrom: 0, foldTarget: 0, foldBlend: 1, roll: Math.sin(G.time * 0.6) * 0.22, pitch: 0.05, flutter: G.time * 6, speed: 40 };
+  const hero = { ...G.plane, foldFrom: 0, foldTarget: 0, foldBlend: 1, roll: -0.3 + Math.sin(G.time * 0.6) * 0.14, pitch: 0.05, flutter: G.time * 6, speed: 40 };
   ctx.save();
-  ctx.translate(W * 0.31, -H * 0.13);
-  drawPaperPlane(ctx, W, H, pal, hero, G.time, 1.05);
+  ctx.translate(W * 0.30, -H * 0.10);
+  drawPaperPlane(ctx, W, H, pal, hero, G.time, 1.12);
   ctx.restore();
+  // A dotted trail of evening letters curving behind the hero plane.
+  ctx.save();
+  for (let i = 0; i < 7; i++) {
+    const tx = W * 0.80 - i * 46, ty = H * 0.66 + Math.sin(i * 0.9 + G.time * 1.4) * 10 + i * 7;
+    ctx.save(); ctx.translate(tx, ty); ctx.rotate(Math.sin(G.time * 1.2 + i) * 0.4);
+    const es = 11 - i * 0.9;
+    ctx.globalAlpha = 0.95 - i * 0.11;
+    ctx.fillStyle = '#fff6e8'; ctx.fillRect(-es, -es * 0.66, es * 2, es * 1.32);
+    ctx.strokeStyle = 'rgba(58,43,79,0.55)'; ctx.lineWidth = 1; ctx.strokeRect(-es, -es * 0.66, es * 2, es * 1.32);
+    ctx.beginPath(); ctx.moveTo(-es, -es * 0.66); ctx.lineTo(0, es * 0.1); ctx.lineTo(es, -es * 0.66); ctx.stroke();
+    ctx.fillStyle = '#d94f43'; ctx.fillRect(es * 0.55, -es * 0.55, es * 0.34, es * 0.4);
+    ctx.restore();
+  }
+  ctx.restore(); ctx.globalAlpha = 1;
 
   const left = Math.max(48, W * 0.055);
   text(ctx, 'FOLDED SKY', left, H * 0.16, Math.min(96, W * 0.082), CREAM, 'left', FONT_DISPLAY, 700);
@@ -439,7 +500,7 @@ function drawBrief(pal) {
   ctx.beginPath(); ctx.roundRect(x0, y0, pw, ph, 18);
   ctx.fillStyle = 'rgba(255,246,232,0.97)'; ctx.fill();
   ctx.strokeStyle = 'rgba(58,43,79,0.35)'; ctx.lineWidth = 2; ctx.stroke();
-  text(ctx, `ROUTE ${r.index + 1} OF 12 · ${r.letters} PARCELS · ${r.gates.length} WIND GATES`, W / 2, y0 + 40, 15, CORAL, 'center');
+  text(ctx, `${G.mode === 'daily' ? 'DAILY POST · ' : ''}ROUTE ${r.index + 1} OF 12 · ${r.letters} PARCELS · ${r.gates.length} WIND GATES`, W / 2, y0 + 40, 15, CORAL, 'center');
   text(ctx, r.name, W / 2, y0 + 86, 52, INK, 'center', FONT_DISPLAY, 700);
   const chainNames = r.chain.map((id) => archipelago.islands[id].name).join('  →  ');
   text(ctx, chainNames, W / 2, y0 + 128, 17, 'rgba(58,43,79,0.85)', 'center');
@@ -543,8 +604,9 @@ function drawBrief(pal) {
 }
 
 function drawFlyHud(pal) {
+  G.buttons = [];
   const r = route();
-  const target = targetIsland();
+  const target = G.mode === 'free' ? homeIsland : targetIsland();
   drawCompass(ctx, W, G.plane);
   drawWind(ctx, W, wind(), G.plane);
   drawInstruments(ctx, W, H, G.plane, G.verticalSpeed);
@@ -553,11 +615,11 @@ function drawFlyHud(pal) {
   // Route card, top-left.
   panel(ctx, 22, 14, 300, 132);
   text(ctx, G.mode === 'free' ? 'FREE FLIGHT' : `${G.mode === 'daily' ? 'DAILY POST · ' : ''}ROUTE ${r.index + 1} · ${r.name.toUpperCase()}`, 40, 36, 14, GOLD);
-  const objective = G.mode === 'free' ? 'Gather loose letters'
+  const objective = G.mode === 'free' ? 'Gather letters · land on any island'
     : G.phase === 'land' ? `Land on ${target.name} Island`
     : `Deliver to ${target.name} Island (${G.deliveries}/${r.letters})`;
   text(ctx, objective, 40, 62, 18, CREAM, 'left', FONT_DISPLAY, 700);
-  const clockDanger = G.clock < 20;
+  const clockDanger = G.clock < 20 && Math.floor(G.time * 2.4) % 2 === 0;
   text(ctx, Number.isFinite(G.clock) ? `Light left ${Math.max(0, Math.ceil(G.clock))}s` : `${save.lettersGathered.length}/144 letters`, 40, 90, 16, clockDanger ? '#ff9d8a' : 'rgba(255,246,232,0.9)');
   text(ctx, `Score ${G.score + G.routeScore}`, 196, 90, 16, 'rgba(255,246,232,0.9)');
   // Lantern chain: count, best, and the fading timer bar.
@@ -582,8 +644,8 @@ function drawFlyHud(pal) {
     ctx.strokeStyle = INK; ctx.lineWidth = 1.6; ctx.stroke();
     ctx.font = `700 15px ${FONT_UI}`;
     const lw = ctx.measureText(`${target.name} · ${dist}m`).width + 26;
-    panel(ctx, tp.x - lw / 2, tp.y - 52, lw, 30, 'rgba(38,28,58,0.82)', 'rgba(255,201,77,0.7)');
-    text(ctx, `${target.name} · ${dist}m`, tp.x, tp.y - 36, 15, CREAM, 'center');
+    panel(ctx, tp.x - lw / 2, tp.y - 74, lw, 30, 'rgba(38,28,58,0.82)', 'rgba(255,201,77,0.7)');
+    text(ctx, `${target.name} · ${dist}m`, tp.x, tp.y - 58, 15, CREAM, 'center');
   } else {
     // Off-screen: an edge arrow pointing the way.
     const bearing = Math.atan2(target.x - G.plane.x, target.z - G.plane.z);
@@ -614,16 +676,27 @@ function drawRouteDone(pal, campaignWin) {
   ctx.beginPath(); ctx.roundRect(x0, y0, pw, ph, 18);
   ctx.fillStyle = 'rgba(255,246,232,0.97)'; ctx.fill();
   ctx.strokeStyle = 'rgba(58,43,79,0.35)'; ctx.lineWidth = 2; ctx.stroke();
-  text(ctx, campaignWin ? 'THE LAST LIGHT IS HOME' : `ROUTE ${r.index + 1} COMPLETE`, W / 2, y0 + 52, 16, CORAL, 'center');
-  text(ctx, campaignWin ? 'Folded Sky' : r.name, W / 2, y0 + 104, 54, INK, 'center', FONT_DISPLAY, 700);
-  const lines = [
+  text(ctx, campaignWin ? 'THE LAST LIGHT IS HOME'
+    : G.mode === 'free' ? 'FREE FLIGHT · LANDED'
+    : G.mode === 'daily' ? `DAILY POST · ROUTE ${r.index + 1} COMPLETE`
+    : `ROUTE ${r.index + 1} COMPLETE`, W / 2, y0 + 52, 16, CORAL, 'center');
+  text(ctx, campaignWin ? 'Folded Sky' : G.mode === 'free' ? 'Home by Lantern Light' : r.name, W / 2, y0 + 104, 54, INK, 'center', FONT_DISPLAY, 700);
+  const lines = G.mode === 'free' ? [
+    [`Loose letters gathered`, `${G.lettersThisRoute}  (${save.lettersGathered.length}/144 in all)`],
+    [`Wind gates threaded`, `${G.routeGates}/${r.gates.length}`],
+    [`Sky lanterns lit`, `${G.lanternsThisRoute} of 432 · best chain ×${G.bestChain}`],
+    [`Refolds`, `${G.plane.refolds}`],
+    [`Free flight score`, `${G.routeScore.toLocaleString()}`],
+  ] : [
     [`Parcels delivered`, `${G.deliveries}/${r.letters}`],
     [`Wind gates threaded`, `${G.routeGates}/${r.gates.length}`],
     [`Loose letters gathered`, `${G.lettersThisRoute}  (${save.lettersGathered.length}/144 in all)`],
     [`Sky lanterns lit`, `${G.lanternsThisRoute} of 432 · best chain ×${G.bestChain}`],
     [`Refolds`, `${G.plane.refolds}`],
     [`Route score`, `${G.routeScore.toLocaleString()}`],
-    [`Campaign score`, `${G.score.toLocaleString()}  ·  best ${Math.max(save.bestScore, G.score).toLocaleString()}`],
+    G.mode === 'daily'
+      ? [`Daily score`, `${G.routeScore.toLocaleString()}`]
+      : [`Campaign score`, `${G.score.toLocaleString()}  ·  best ${Math.max(save.bestScore, G.score).toLocaleString()}`],
   ];
   let ly = y0 + 168;
   for (const [k, v] of lines) {
@@ -640,6 +713,8 @@ function drawRouteDone(pal, campaignWin) {
   G.buttons = [];
   if (campaignWin) {
     G.buttons.push({ ...menuButton(ctx, W / 2 - 170, y0 + ph - 84, 340, 'Fly the Post Again', 'ENTER', true), action: 'restart' });
+  } else if (G.mode !== 'campaign') {
+    G.buttons.push({ ...menuButton(ctx, W / 2 - 170, y0 + ph - 84, 340, 'Back to Title', 'ENTER', true), action: 'title' });
   } else {
     G.buttons.push({ ...menuButton(ctx, W / 2 - 170, y0 + ph - 84, 340, 'Choose a Paper Upgrade', 'ENTER', true), action: 'upgrade' });
   }
@@ -651,8 +726,10 @@ function drawUpgrade(pal) {
   text(ctx, 'Choose one paper upgrade', W / 2, H * 0.16 + 48, 46, CREAM, 'center', FONT_DISPLAY, 700);
   if (!G.upgradeChoices.length) {
     const pool = UPGRADES.filter((u) => !save.upgrades.includes(u.id));
-    const shuffled = [...pool].sort(() => Math.sin(G.time * 999 + pool.length) - 0.5);
-    G.upgradeChoices = (shuffled.length ? shuffled : UPGRADES).slice(0, 3);
+    // Deterministic rotation by route: every unowned upgrade
+    // reaches the table, no biased shuffle, no dead choices.
+    const start = (G.routeIndex * 3) % Math.max(1, pool.length);
+    G.upgradeChoices = [0, 1, 2].map((i) => pool[(start + i) % pool.length]).filter(Boolean);
   }
   G.buttons = [];
   const cardW = Math.min(300, (W - 160) / 3), cardH = 250;
@@ -708,7 +785,7 @@ function drawHow(pal) {
     ['DELIVER', 'Fly over the beacon island, inside the light, to drop a parcel.'],
     ['WIND GATES', 'Thread the golden rings for +10 seconds and 250 points.'],
     ['LAND', 'After the last parcel, touch the paper strip slow and low.'],
-    ['LANTERN CHAIN', 'Coral-ringed lanterns line each leg. Chain them fast: every 5th link returns +4s.'],
+    ['LANTERN CHAIN', 'Chain coral-ringed lanterns fast: every 5th link returns +4s.'],
   ];
   let ry = y0 + 100;
   for (const [k, v] of rows) {
@@ -759,17 +836,22 @@ function drawPause(pal) {
 function doAction(action) {
   ensureAudio();
   sfx.click();
-  if (action === 'brief') { G.routeIndex = Math.min(save.routeUnlocked, 11); G.screen = 'brief'; }
+  if (action === 'brief') { G.mode = 'campaign'; G.routeIndex = Math.min(save.routeUnlocked, 11); G.screen = 'brief'; }
   else if (action === 'takeoff') startRoute(G.routeIndex, G.mode === 'daily' ? 'daily' : 'campaign');
   else if (action === 'free') startRoute(G.routeIndex, 'free');
   else if (action === 'daily') { const now = new Date(); const day = Math.floor((now - new Date(now.getFullYear(), 0, 0)) / 86400000); G.routeIndex = day % 12; G.mode = 'daily'; G.screen = 'brief'; }
   else if (action === 'retry') startRoute(G.routeIndex, G.mode);
-  else if (action === 'title') { G.screen = 'title'; setWind(0, false); }
+  else if (action === 'title') { G.mode = 'campaign'; G.screen = 'title'; setWind(0, false); }
   else if (action === 'how') G.screen = 'how';
   else if (action === 'logbook') G.screen = 'logbook';
   else if (action === 'resume') G.screen = 'fly';
-  else if (action === 'restart') { G.score = 0; G.routeIndex = 0; G.screen = 'brief'; }
-  else if (action === 'upgrade') { G.upgradeChoices = []; G.screen = 'upgrade'; }
+  else if (action === 'restart') { G.mode = 'campaign'; G.score = 0; G.routeIndex = 0; G.screen = 'brief'; }
+  else if (action === 'upgrade') {
+    // All nine upgrades folded in: straight to the next briefing.
+    if (UPGRADES.every((u) => save.upgrades.includes(u.id))) {
+      G.routeIndex = Math.min(11, G.routeIndex + 1); G.screen = 'brief';
+    } else { G.upgradeChoices = []; G.screen = 'upgrade'; }
+  }
   else if (action.startsWith('upgrade-')) {
     const pick = G.upgradeChoices[Number(action.slice(8))];
     if (pick && !save.upgrades.includes(pick.id)) save.upgrades.push(pick.id);
@@ -795,7 +877,7 @@ window.addEventListener('keydown', (event) => {
         say(`Refolded — ${FOLDS[index].name}. ${FOLDS[index].blurb}.`, 2.2);
       }
     }
-    if (code === 'KeyP' || code === 'Escape') G.screen = 'pause';
+    if (code === 'KeyP' || code === 'Escape') { G.screen = 'pause'; setWind(0, false); }
   } else if (G.screen === 'pause') {
     if (code === 'KeyP' || code === 'Enter') G.screen = 'fly';
     else if (code === 'KeyR') startRoute(G.routeIndex, G.mode);
@@ -810,7 +892,7 @@ window.addEventListener('keydown', (event) => {
     if (code === 'Enter') startRoute(G.routeIndex, G.mode === 'daily' ? 'daily' : 'campaign');
     else if (code === 'Escape') G.screen = 'title';
   } else if (G.screen === 'routeDone' || G.screen === 'win') {
-    if (code === 'Enter') doAction(G.screen === 'win' ? 'restart' : 'upgrade');
+    if (code === 'Enter') doAction(G.screen === 'win' ? 'restart' : G.mode !== 'campaign' ? 'title' : 'upgrade');
   } else if (G.screen === 'upgrade') {
     if (['Digit1', 'Digit2', 'Digit3'].includes(code)) doAction(`upgrade-${Number(code.slice(5)) - 1}`);
   } else if (G.screen === 'lose') {
@@ -821,6 +903,10 @@ window.addEventListener('keydown', (event) => {
   }
 });
 window.addEventListener('keyup', (event) => keys.delete(event.code));
+window.addEventListener('blur', () => {
+  keys.clear(); mouseSteer = null;
+  if (G.screen === 'fly') { G.screen = 'pause'; setWind(0, false); }
+});
 canvas.addEventListener('pointerdown', (event) => {
   ensureAudio();
   const rect = canvas.getBoundingClientRect();
@@ -895,8 +981,9 @@ function poseFromHash() {
   if (hash === 'play') {
     startRoute(2);
     const r = route();
-    const gate = r.gates[0];
-    const target = archipelago.islands[r.chain[1]];
+    G.leg = 2; G.deliveries = 1; G.routeGates = 1; G.routeScore = 1875; markChainGuides();
+    const gate = r.gates[1];
+    const target = archipelago.islands[r.chain[2]];
     G.plane.x = gate.x - Math.sin(gate.heading) * 390;
     G.plane.z = gate.z - Math.cos(gate.heading) * 390;
     G.plane.y = gate.y - 30;
@@ -912,7 +999,9 @@ function poseFromHash() {
     G.routeIndex = 11;
     G.deliveries = route().letters;
     G.routeGates = route().gates.length;
-    G.lettersThisRoute = Math.min(9, save.lettersGathered.length);
+    G.lettersThisRoute = 9;
+    if (save.lettersGathered.length < 63)
+      save.lettersGathered = Array.from({ length: 63 }, (_, i) => i); // pose only, never persisted here
     G.lanternsThisRoute = 37; G.bestChain = 9;
     G.plane.refolds = 14;
     G.routeScore = 8450;
@@ -923,6 +1012,7 @@ function poseFromHash() {
     startRoute(4);
     G.deliveries = 2;
     G.routeGates = 1;
+    G.routeScore = 2350; G.score = 4200;
     G.loseReason = 'You crumpled against Suar Island.';
     G.screen = 'lose';
   }
